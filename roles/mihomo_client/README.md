@@ -132,7 +132,7 @@ tiers with self-hosted nodes excluded, adds `*-自建` selectors for US/SG/JP
 `default-selected: 🚀 所有节点` - the default path is explicit and the
 latency AUTO tier is only a manual choice.  `FINAL` and the application
 groups (`AI`, `Steam`, `Telegram`, `Entertainment`) follow the same tier list
-with `PROXY` / `DIRECT` on top; `SSH` leads with `PROXY` / `DIRECT`.  No
+with `PROXY` / `DIRECT` on top; `SSH` leads with `DIRECT` / `PROXY`.  No
 group-level fallback exists: a node set that is present but dead fails
 closed, and the escape hatch is selecting `DIRECT` (or stopping the service).
 
@@ -144,6 +144,31 @@ private IPv4 ranges on the normal path, so LAN reachability is unchanged.
 The trade-off is intentional: IPv6 is cut for the host and through the
 gateway, so enable IPv6 in the profile (and revisit `strict-route`) when the
 deployment needs it.
+
+### SSH routing
+
+The `SSH` selector is matched by `DST-PORT,22,SSH` before the direct geo
+rules, so an SSH session keeps working while the group is on `DIRECT`, and
+selecting a proxy in the dashboard moves every matched session with it.  The
+rule covers only the standard port: mihomo sniffs HTTP, TLS and QUIC only, so
+it cannot recognize SSH on another port (sing-box has an SSH sniffer; mihomo
+does not).  Add explicit destination rules in a copied template for
+non-standard endpoints, for example:
+
+```yaml
+rules:
+  - DST-PORT,22/2222,SSH
+  - IP-CIDR,203.0.113.10/32,SSH,no-resolve
+```
+
+`DST-PORT` accepts a port or range list (`22`, `2200-2299`, `22/2222`), and
+the rules must stay above the `geosite-cn` / `geoip-cn` direct rules to take
+effect for domestic destinations.  A `SRC-IP-CIDR` rule would route all
+traffic from a client through `SSH`, not just its SSH sessions; prefer
+destination rules.  For sessions originated on this host,
+`PROCESS-NAME,ssh,SSH` catches the `ssh` client on any port, but process
+matching cannot see LAN clients, so it is not a gateway-side substitute for
+destination rules.
 
 ### Custom rule sets
 

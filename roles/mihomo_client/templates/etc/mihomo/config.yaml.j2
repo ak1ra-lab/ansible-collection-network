@@ -474,6 +474,7 @@ rules:
 {% if mihomo_client_custom_proxied_rule_set_ip_payload | length > 0 %}
   - RULE-SET,custom-proxied-rule-set-ip,PROXY
 {% endif %}
+  - DST-PORT,22,SSH
   - RULE-SET,geosite-private,DIRECT
   - RULE-SET,geoip-private,DIRECT
   - RULE-SET,geosite-cn,DIRECT

@@ -98,6 +98,8 @@ def assert_top_level_groups(groups: list[dict[str, Any]]) -> None:
     assert groups[1]["proxies"][:2] == ["PROXY", "DIRECT"]
     # FINAL and the four application groups list the same members.
     assert all(groups[index]["proxies"] == groups[1]["proxies"] for index in range(2, 6))
+    assert groups[6]["name"] == "SSH"
+    assert groups[6]["proxies"][:2] == ["DIRECT", "PROXY"]
     assert "TELEGRAM" not in [group["name"] for group in groups]
 
 
@@ -120,6 +122,8 @@ def assert_common_sections(profile: dict[str, Any]) -> None:
     rules = profile["rules"]
     assert profile["tun"]["strict-route"] is True
     assert rules[-1] == "MATCH,FINAL"
+    assert "DST-PORT,22,SSH" in rules
+    assert rules.index("DST-PORT,22,SSH") < rules.index("RULE-SET,geosite-cn,DIRECT")
     assert "RULE-SET,geosite-steam@cn,DIRECT" in rules
     assert "RULE-SET,geosite-telegram,Telegram" in rules
     assert not [rule for rule in rules if rule.startswith("RULE-SET,custom-")]

@@ -1,0 +1,10 @@
+---
+minor_changes:
+  - The ``mihomo_client`` README documents the SSH routing contract.
+    ``DST-PORT,22,SSH`` only covers the standard port because mihomo does not
+    sniff SSH, and non-standard endpoints need explicit destination rules in
+    a copied template.
+bugfixes:
+  - The ``mihomo_client`` profiles now route the standard SSH port to the
+    ``SSH`` selector with ``DST-PORT,22,SSH``; the selfhost-tier profile was
+    missing the rule entirely, leaving its ``SSH`` group unreachable.

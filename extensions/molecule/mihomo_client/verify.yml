@@ -138,6 +138,7 @@
           - _mihomo_client_profile_data['tun']['auto-route'] | ansible.builtin.bool
           - _mihomo_client_profile_data['tun']['strict-route'] | ansible.builtin.bool
           - _mihomo_client_profile_data['tun']['auto-redirect'] | ansible.builtin.bool
+          - "'DST-PORT,22,SSH' in _mihomo_client_profile_data['rules']"
           - _mihomo_client_profile_data['dns']['listen'] == '0.0.0.0:53'
           - >-
             _mihomo_client_profile_data['dns']['nameserver']
