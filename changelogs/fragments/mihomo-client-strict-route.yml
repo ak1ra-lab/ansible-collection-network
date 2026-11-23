@@ -1,0 +1,6 @@
+---
+minor_changes:
+  - The ``mihomo_client`` shipped profiles enable ``tun.strict-route`` so
+    traffic that would bypass the IPv4-only TUN, notably IPv6 while the
+    profile keeps IPv6 disabled, cannot leak direct; ``route-exclude-address``
+    keeps the private IPv4 ranges on the normal path.

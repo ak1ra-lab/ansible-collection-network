@@ -118,6 +118,7 @@ def assert_common_sections(profile: dict[str, Any]) -> None:
         "rule-set:geosite-steam@cn",
     ]
     rules = profile["rules"]
+    assert profile["tun"]["strict-route"] is True
     assert rules[-1] == "MATCH,FINAL"
     assert "RULE-SET,geosite-steam@cn,DIRECT" in rules
     assert "RULE-SET,geosite-telegram,Telegram" in rules

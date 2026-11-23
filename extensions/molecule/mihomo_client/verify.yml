@@ -136,6 +136,7 @@
           - "'RULE-SET,geosite-steam@cn,DIRECT' in _mihomo_client_profile_data['rules']"
           - _mihomo_client_profile_data['rules'][-1] == 'MATCH,FINAL'
           - _mihomo_client_profile_data['tun']['auto-route'] | ansible.builtin.bool
+          - _mihomo_client_profile_data['tun']['strict-route'] | ansible.builtin.bool
           - _mihomo_client_profile_data['tun']['auto-redirect'] | ansible.builtin.bool
           - _mihomo_client_profile_data['dns']['listen'] == '0.0.0.0:53'
           - >-

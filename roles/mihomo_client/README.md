@@ -10,10 +10,11 @@ Deploys [mihomo](https://github.com/MetaCubeX/mihomo) as a TUN
 transparent-proxy client, based on the hand-written
 [mihomo-setup](https://github.com/ak1ra-lab/mihomo-setup) deployment:
 
-- the TUN inbound (`auto-route` + `auto-redirect` + `auto-detect-interface`
-  + `dns-hijack`) captures both local and LAN-forwarded traffic, so a LAN
-  client only needs this host as its gateway/DNS - no nftables marking, no
-  policy-routing service and no `ak1ra_lab.network.tproxy` dependency;
+- the TUN inbound (`auto-route` + `strict-route` + `auto-redirect` +
+  `auto-detect-interface` + `dns-hijack`) captures both local and LAN-forwarded
+  traffic, so a LAN client only needs this host as its gateway/DNS - no
+  external nftables marking, policy-routing service or
+  `ak1ra_lab.network.tproxy` dependency;
 - the profiles are hand-maintained templates (static mihomo YAML plus a
   handful of rendered values): top-level selectors (`PROXY` / `FINAL` /
   application / `SSH`) over per-region selector / url-test tiers (plus the
@@ -134,6 +135,15 @@ groups (`AI`, `Steam`, `Telegram`, `Entertainment`) follow the same tier list
 with `PROXY` / `DIRECT` on top; `SSH` leads with `PROXY` / `DIRECT`.  No
 group-level fallback exists: a node set that is present but dead fails
 closed, and the escape hatch is selecting `DIRECT` (or stopping the service).
+
+`tun.strict-route` is enabled in both profiles (`auto-route`, which it
+requires, is set as well).  The TUN carries IPv4 only (`ipv6: false`), and
+strict routing makes the address families it does not carry unreachable
+instead of letting them bypass the proxy; `route-exclude-address` keeps the
+private IPv4 ranges on the normal path, so LAN reachability is unchanged.
+The trade-off is intentional: IPv6 is cut for the host and through the
+gateway, so enable IPv6 in the profile (and revisit `strict-route`) when the
+deployment needs it.
 
 ### Custom rule sets
 
