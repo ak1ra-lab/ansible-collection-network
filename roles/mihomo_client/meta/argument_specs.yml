@@ -53,6 +53,13 @@ argument_specs:
         type: str
         default: ''
         required: false
+      mihomo_client_rule_provider_base_url:
+        description: HTTP base URL for the bundled .mrs rule providers, for example
+          https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta. When set, rule providers use type
+          http and BundleMRS.7z is not downloaded.
+        type: str
+        default: ''
+        required: false
       mihomo_client_dns_manage_resolved:
         description: Stop and disable systemd-resolved when present so mihomo can bind port 53.
         type: bool
@@ -142,7 +149,9 @@ argument_specs:
         default: false
         required: false
       mihomo_client_local_artifacts_dir:
-        description: Optional controller directory for a rendered profile copy. Empty disables the local render.
+        description: Optional controller directory for rendered profiles. Writes
+          <host>.config.yml as the host mirror and, when mihomo_client_rule_provider_base_url is set,
+          <host>.subscription.yml as a GUI subscription render. Empty disables both.
         type: str
         default: ''
         required: false

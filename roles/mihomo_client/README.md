@@ -69,12 +69,13 @@ group_vars).
 | `/etc/mihomo/config.yaml` | the rendered profile (`mihomo_client_config_template`) |
 | `/etc/mihomo/providers/selfhost.yaml` | self-hosted nodes (inline + `mihomo_server` artifacts), mode 0640 |
 | `/etc/mihomo/providers/` | airport subscription caches (role-created directory, contents user-managed) |
-| `/etc/mihomo/BundleMRS.7z` | rule-set bundle, the mandatory data file (release download or explicit `*_src` file/URL) |
+| `/etc/mihomo/BundleMRS.7z` | rule-set bundle, deployed only in bundle mode (release download or explicit `*_src` file/URL) |
 | `/etc/systemd/system/mihomo.service` | service unit (`ExecStartPre` config test, capabilities for TUN + :53) |
 | `/etc/resolv.conf` | static `nameserver 127.0.0.1` while deployed (`mihomo_client_dns_manage_resolv_conf`); teardown restores the distro stub symlink |
 | `/etc/modules-load.d/ansible-mihomo-client.conf` | `tun` module at boot |
 | `/etc/sysctl.d/90-ansible-mihomo-client-gateway.conf` | `ip_forward` / `rp_filter` (gateway mode only) |
 | `<local artifacts dir>/<host>.config.yml` | optional controller-local profile mirror (`mihomo_client_local_artifacts_dir`) |
+| `<local artifacts dir>/<host>.subscription.yml` | optional GUI subscription render, written to the same directory when a rule-provider base URL is set |
 | `inventory/host_vars/<host>/mihomo_client.yml` (or the configured `mihomo_client_host_vars_file`) | generated Clash API secret (0600, auto-loaded on later runs; only written when the secret was generated) |
 
 The generated host_vars file was renamed from `.yaml` to `.yml`. An existing
@@ -85,9 +86,10 @@ written when the role generates the secret.
 ## How it works
 
 `tasks/present.yml` ensures the service identity, asserts the binary
-deployed by `mihomo_install`, fetches the data file, generates the Clash
-API secret (persisted to host_vars only when generated) when it was not
-provided, renders the profile and the selfhost provider, frees the resolver
+deployed by `mihomo_install`, fetches the data file in bundle mode, generates
+the Clash API secret (persisted to host_vars only when generated) when it was
+not provided, renders the profile and the selfhost provider, optionally
+renders the GUI subscription profile on the controller, frees the resolver
 port (`systemd-resolved`) and takes over `/etc/resolv.conf` before the service
 starts, persists the `tun` module, applies (or removes) the gateway sysctl
 drop-in, then validates the config with `mihomo -t -d /etc/mihomo` before
@@ -144,6 +146,34 @@ private IPv4 ranges on the normal path, so LAN reachability is unchanged.
 The trade-off is intentional: IPv6 is cut for the host and through the
 gateway, so enable IPv6 in the profile (and revisit `strict-route`) when the
 deployment needs it.
+
+### Rule provider sources
+
+By default the bundled rule providers are `type: file` entries backed by
+`BundleMRS.7z` (`path-in-bundle`): the role downloads the bundle and mihomo
+extracts each `.mrs` member on first use.  Set
+`mihomo_client_rule_provider_base_url` to the raw base URL of the
+`meta-rules-dat` `meta` branch instead:
+
+```yaml
+mihomo_client_rule_provider_base_url: >-
+  https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta
+```
+
+Every bundled provider then renders as `type: http`, for example
+`url: <base>/geo/geosite/private.mrs` and
+`url: <base>/geo/geoip/cn.mrs`, with the local cache under `./rules/...`, a
+30-day refresh interval and `proxy: DIRECT` so the fetch does not depend on
+the rules it is loading.  The role skips the `BundleMRS.7z` download entirely
+in this mode, so `mihomo_client_bundle_*` becomes unused.  A jsDelivr mirror
+works as well: `https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta`;
+remove `proxy: DIRECT` in a copied template only when the endpoint is
+reachable solely through the proxy.
+
+The URL source applies to the host profile, the controller-local mirror and
+the subscription render.  The host fetches the `.mrs` files at startup, so
+bundle mode remains the better choice for a gateway that should not depend on
+a remote CDN.
 
 ### SSH routing
 
@@ -202,8 +232,9 @@ the domestic DoH pair, mirroring its route.  Arbitrary rule syntax
 `mihomo_client_proxy_providers` holds the airport subscriptions keyed by
 name; a `type: http` provider without an explicit `path` gets
 `./providers/<name>.yaml`.  The reserved `selfhost` file provider
-(`./providers/selfhost.yaml`) is always injected last; its node list is the
-concatenation of `mihomo_client_selfhost_proxies`
+(`./providers/selfhost.yaml`) is injected last in the host and mirror renders;
+the subscription render inlines the same nodes under `proxies` instead.  Its
+node list is the concatenation of `mihomo_client_selfhost_proxies`
 (inline clash mappings) and the artifacts named by
 `mihomo_client_selfhost_files` (the `mihomo_server` role writes
 `config/client_outbounds/<host>.proxies.yml`).  A change to the provider
@@ -226,6 +257,32 @@ selector or its `- AUTO` group; the selector gives a predictable path while
 AUTO follows the airport latency.  SS nodes are the safe baseline for
 chaining: UDP-based protocols (hysteria2, tuic) and TLS-camouflage protocols
 (VLESS REALITY, AnyTLS) may not relay through an airport node.
+
+### Subscription artifact
+
+When `mihomo_client_local_artifacts_dir` is set together with
+`mihomo_client_rule_provider_base_url`, the role writes two files to that
+directory: `<host>.config.yml` is the host profile mirror (as before), and
+`<host>.subscription.yml` is the GUI-client subscription render.  The latter
+is meant for manual upload to a Gist or another subscription endpoint, so it
+differs from the host profile in three ways: the self-hosted nodes are inlined
+under `proxies` instead of the `selfhost` file provider, the rule providers
+use the URL base, and `external-controller`, `external-ui` and `secret` are
+omitted (the GUI client owns its own API).  Airport providers remain HTTP
+subscriptions.
+
+The rest of the profile is still the TUN gateway profile (`tun`,
+`allow-lan`, `bind-address`, `mixed-port`, DNS listen on `0.0.0.0:53`); review
+those settings for the GUI client before publishing.  The airport
+subscription URLs and the inlined self-hosted nodes are credentials, so use a
+secret Gist or a private endpoint, not a public one.  The `<host>.config.yml`
+mirror keeps the file selfhost provider and the generated Clash API secret.
+
+```yaml
+mihomo_client_rule_provider_base_url: >-
+  https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta
+mihomo_client_local_artifacts_dir: "{{ playbook_dir }}/dist/mihomo-profiles"
+```
 
 ## DNS
 
@@ -267,14 +324,18 @@ DNS module.  Hosts without systemd-resolved are left untouched.
 
 ## Data files
 
-`BundleMRS.7z` is resolved with `ak1ra_lab.general.github_releases_info`
-only when the destination is missing (or forced), and downloaded with the
-asset digest as the checksum; an explicit `mihomo_client_bundle_src`
-(controller-local file or URL) skips the release lookup entirely.  mihomo
-extracts each `path-in-bundle` member from the bundle on first use (e.g.
-`geo/geosite/steam@cn.mrs`), so no GeoIP/GeoSite data file is involved. The
-release lookups authenticate with the controller's `GITHUB_TOKEN` environment
-variable when present (rate limits); export it for the playbook run.
+`BundleMRS.7z` is only used in bundle mode (empty
+`mihomo_client_rule_provider_base_url`).  It is resolved with
+`ak1ra_lab.general.github_releases_info` only when the destination is missing
+(or forced), and downloaded with the asset digest as the checksum; an
+explicit `mihomo_client_bundle_src` (controller-local file or URL) skips the
+release lookup entirely.  mihomo extracts each `path-in-bundle` member from
+the bundle on first use (e.g. `geo/geosite/steam@cn.mrs`), so no GeoIP/GeoSite
+data file is involved.  When a rule-provider base URL is set, the role skips
+this download and the `type: http` providers populate `./rules/` instead.
+The release lookups authenticate with the controller's `GITHUB_TOKEN`
+environment variable when present (rate limits); export it for the playbook
+run.
 
 ## Customizing the profile
 
@@ -286,6 +347,11 @@ variable when present (rate limits); export it for the playbook run.
    the DNS servers, add raw rules, ...
 3. Point `mihomo_client_config_template` at the copy.  The rendered result
    is validated with `mihomo -t` before the service is (re)started.
+
+The shipped templates switch the rule-provider block between the bundle and
+URL forms based on `mihomo_client_rule_provider_base_url`, and the
+subscription render flips the selfhost/API shape through an internal flag.
+A copied template that replaces those blocks keeps only the form it contains.
 
 ## When every node is unavailable
 
@@ -375,8 +441,8 @@ Deliberately left in place: the binary, the subscription/provider data under
 `/etc/mihomo/providers/`, `cache.db`, the downloaded `BundleMRS.7z` /
 `rules/` extraction cache, the runtime ip rules/routes (mihomo removes
 those when it stops) and the controller-local credentials artifact
-(`host_vars/<host>/mihomo_client.yml`) - remove it manually when the secret
-is no longer needed.
+(`host_vars/<host>/mihomo_client.yml`), profile mirror and subscription
+render - remove them manually when no longer needed.
 
 ## Companion roles
 

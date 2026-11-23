@@ -42,6 +42,15 @@
         (got: {{ mihomo_client_mixed_port }})
     quiet: true
 
+- name: validate the mihomo_client rule provider source
+  ansible.builtin.assert:
+    that:
+      - mihomo_client_rule_provider_base_url is ansible.builtin.match('^$|^https?://')
+    fail_msg: |
+      mihomo_client_rule_provider_base_url must be empty or an http(s) URL
+      (got: {{ mihomo_client_rule_provider_base_url }})
+    quiet: true
+
 - name: validate the mihomo_client service identity
   ansible.builtin.assert:
     that:

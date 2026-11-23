@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any
 
 import jinja2
+import pytest
 import yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -207,6 +208,58 @@ def test_rendered_profile_values(mihomo_client_defaults: dict[str, Any]) -> None
     )
     assert profile["mixed-port"] == 7892
     assert profile["secret"] == "s3cret"
+
+
+@pytest.mark.parametrize("template", ["plain", "selfhost"])
+def test_rule_providers_use_urls_when_base_url_is_set(mihomo_client_defaults: dict[str, Any], template: str) -> None:
+    profile = render_profile(
+        profile_vars(
+            mihomo_client_defaults,
+            mihomo_client_rule_provider_base_url="https://rules.example/base/",
+        ),
+        template=template,
+    )
+
+    providers = profile["rule-providers"]
+    assert len(providers) == 13
+    assert all(provider["type"] == "http" for provider in providers.values())
+    private = providers["geosite-private"]
+    assert private["url"] == "https://rules.example/base/geo/geosite/private.mrs"
+    assert private["path"] == "./rules/geo/geosite/private.mrs"
+    assert private["proxy"] == "DIRECT"
+    assert "path-in-bundle" not in private
+
+
+@pytest.mark.parametrize("template", ["plain", "selfhost"])
+def test_subscription_render_inlines_selfhost_and_omits_api(
+    mihomo_client_defaults: dict[str, Any], template: str
+) -> None:
+    nodes = [
+        {
+            "name": "selfhost-US-test-ss",
+            "type": "ss",
+            "server": "192.0.2.10",
+            "port": 8388,
+            "cipher": "aes-128-gcm",
+            "password": "test",
+        }
+    ]
+    profile = render_profile(
+        profile_vars(
+            mihomo_client_defaults,
+            mihomo_client_rule_provider_base_url="https://rules.example",
+            _mihomo_client_subscription_render=True,
+            _mihomo_client_selfhost_nodes=nodes,
+        ),
+        template=template,
+    )
+
+    assert "selfhost" not in profile["proxy-providers"]
+    assert profile["proxies"] == nodes
+    assert "external-controller" not in profile
+    assert "external-ui" not in profile
+    assert "secret" not in profile
+    assert profile["rule-providers"]["geosite-private"]["type"] == "http"
 
 
 # ── conditional custom rule sets ─────────────────────────────────────────────

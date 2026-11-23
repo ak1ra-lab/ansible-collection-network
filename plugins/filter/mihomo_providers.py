@@ -6,8 +6,10 @@
 * ``mihomo_proxy_providers`` - normalizes the airport subscription mapping
   (``proxy-providers``): an ``http`` provider without an explicit ``path``
   gets the conventional ``<provider_root>/<name>.yaml`` cache path, and the
-  ``selfhost`` file provider is always injected last, matching the profile's
-  group contract.
+  ``selfhost`` file provider is injected last, matching the profile's
+  group contract.  Set ``include_selfhost: false`` for renders that inline
+  the self-hosted nodes under ``proxies`` instead (the subscription
+  artifact).
 * ``mihomo_selfhost_proxies`` - validates the self-hosted node list against
   the naming contract: every node must carry the self-hosted tag
   (``selfhost|自建`` by default) or it silently disappears from the
@@ -39,7 +41,8 @@ description:
   - This file provides two filter plugins used by the mihomo client profile.
   - C(mihomo_proxy_providers) normalizes the C(proxy-providers) mapping. It
     adds the conventional cache path to HTTP providers that do not set one,
-    and appends the reserved self-hosted file provider last.
+    and appends the reserved self-hosted file provider last unless
+    C(include_selfhost) is false.
   - C(mihomo_selfhost_proxies) validates the self-hosted node list against
     the naming contract used by the profile's region groups. It rejects
     missing or duplicate names, nodes that do not carry the self-hosted tag,
@@ -49,7 +52,8 @@ options:
     description:
       - Filter input mapping.
       - For C(mihomo_proxy_providers), the mapping contains C(providers),
-        optional C(provider_root), and optional C(selfhost_provider).
+        optional C(provider_root), optional C(selfhost_provider), and
+        optional C(include_selfhost) (default true).
       - For C(mihomo_selfhost_proxies), the mapping contains C(proxies),
         C(selfhost_pattern), and optional C(regions).
     type: dict
@@ -95,7 +99,7 @@ def mihomo_proxy_providers(config: dict[str, Any] | None = None) -> dict[str, An
 
     Args:
         config: ``{providers: {name: {...}}, provider_root: "./providers",
-        selfhost_provider: "selfhost"}``.
+        selfhost_provider: "selfhost", include_selfhost: true}``.
 
     Returns:
         The ordered mapping to render under ``proxy-providers:``.
@@ -107,6 +111,7 @@ def mihomo_proxy_providers(config: dict[str, Any] | None = None) -> dict[str, An
         _fail("providers must be a mapping of provider name to configuration")
     root = str(config.get("provider_root", "./providers")).rstrip("/")
     selfhost_provider = str(config.get("selfhost_provider", "selfhost"))
+    include_selfhost = config.get("include_selfhost", True)
 
     result: dict[str, Any] = {}
     for name, provider in providers.items():
@@ -120,10 +125,11 @@ def mihomo_proxy_providers(config: dict[str, Any] | None = None) -> dict[str, An
             merged["path"] = f"{root}/{name}.yaml"
         result[name] = merged
 
-    result[selfhost_provider] = {
-        "type": "file",
-        "path": f"{root}/{selfhost_provider}.yaml",
-    }
+    if include_selfhost:
+        result[selfhost_provider] = {
+            "type": "file",
+            "path": f"{root}/{selfhost_provider}.yaml",
+        }
     return result
 
 

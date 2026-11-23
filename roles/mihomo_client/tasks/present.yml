@@ -50,6 +50,7 @@
     quiet: true
 
 - name: fetch the profile data files (BundleMRS.7z)
+  when: mihomo_client_rule_provider_base_url | length == 0
   ansible.builtin.import_tasks: data_files.yml
 
 # The file lookup is the whole set_fact expression on purpose: ansible-core
@@ -118,6 +119,20 @@
   ansible.builtin.template:
     src: "{{ mihomo_client_config_template }}"
     dest: "{{ mihomo_client_local_artifacts_dir }}/{{ inventory_hostname }}.config.yml"
+    mode: "0600"
+
+- name: template the mihomo client subscription profile locally
+  when:
+    - mihomo_client_local_artifacts_dir | length > 0
+    - mihomo_client_rule_provider_base_url | length > 0
+  delegate_to: localhost
+  become: false
+  no_log: true
+  vars:
+    _mihomo_client_subscription_render: true
+  ansible.builtin.template:
+    src: "{{ mihomo_client_config_template }}"
+    dest: "{{ mihomo_client_local_artifacts_dir }}/{{ inventory_hostname }}.subscription.yml"
     mode: "0600"
 
 # Before the service starts: free the systemd-resolved stub port and take

@@ -31,11 +31,29 @@
   'custom-proxied-rule-set': {'behavior': 'domain', 'payload': mihomo_client_custom_proxied_rule_set_payload},
   'custom-proxied-rule-set-ip': {'behavior': 'ipcidr', 'payload': mihomo_client_custom_proxied_rule_set_ip_payload},
 } %}
+{% set _subscription = _mihomo_client_subscription_render | default(false) | ansible.builtin.bool %}
 {% set _proxy_providers = {
   'providers': mihomo_client_proxy_providers,
   'provider_root': './providers',
   'selfhost_provider': 'selfhost',
+  'include_selfhost': not _subscription,
 } | ak1ra_lab.network.mihomo_proxy_providers %}
+{% set _rule_provider_base_url = mihomo_client_rule_provider_base_url | default('', true) | trim('/') %}
+{% set _rule_providers = [
+  {'name': 'geosite-private', 'behavior': 'domain', 'path': 'geo/geosite/private.mrs'},
+  {'name': 'geosite-cn', 'behavior': 'domain', 'path': 'geo/geosite/cn.mrs'},
+  {'name': 'geosite-gfw', 'behavior': 'domain', 'path': 'geo/geosite/gfw.mrs'},
+  {'name': 'geosite-github', 'behavior': 'domain', 'path': 'geo/geosite/github.mrs'},
+  {'name': 'geosite-google', 'behavior': 'domain', 'path': 'geo/geosite/google.mrs'},
+  {'name': 'geosite-telegram', 'behavior': 'domain', 'path': 'geo/geosite/telegram.mrs'},
+  {'name': 'geosite-steam', 'behavior': 'domain', 'path': 'geo/geosite/steam.mrs'},
+  {'name': 'geosite-steam@cn', 'behavior': 'domain', 'path': 'geo/geosite/steam@cn.mrs'},
+  {'name': 'geosite-category-ai-!cn', 'behavior': 'domain', 'path': 'geo/geosite/category-ai-!cn.mrs'},
+  {'name': 'geosite-category-entertainment', 'behavior': 'domain', 'path': 'geo/geosite/category-entertainment.mrs'},
+  {'name': 'geoip-private', 'behavior': 'ipcidr', 'path': 'geo/geoip/private.mrs'},
+  {'name': 'geoip-cn', 'behavior': 'ipcidr', 'path': 'geo/geoip/cn.mrs'},
+  {'name': 'geoip-telegram', 'behavior': 'ipcidr', 'path': 'geo/geoip/telegram.mrs'},
+] %}
 {% set _dns_domestic = ['223.5.5.5', '119.29.29.29'] %}
 {% set _dns_domestic_doh = ['https://doh.pub/dns-query', 'https://dns.alidns.com/dns-query'] %}
 
@@ -68,12 +86,14 @@ tun:
 
 ipv6: false
 
+{% if not _subscription %}
 external-controller: "0.0.0.0:9090"
 external-ui: "ui"
 {% if mihomo_client_external_ui_url | length > 0 %}
 external-ui-url: {{ mihomo_client_external_ui_url | ansible.builtin.to_json }}
 {% endif %}
 secret: {{ mihomo_client_api_secret | ansible.builtin.to_json }}
+{% endif %}
 
 profile:
   store-selected: true
@@ -132,6 +152,10 @@ sniffer:
         - 80
         - "8080-8880"
 
+{% if _subscription and _mihomo_client_selfhost_nodes | default([]) | length > 0 %}
+proxies:
+{{ _mihomo_client_selfhost_nodes | ak1ra_lab.network.to_pretty_yaml | trim | indent(2, true) }}
+{% endif %}
 # `selfhost` (the file provider written by this role from
 # mihomo_client_selfhost_proxies / mihomo_client_selfhost_files) is injected
 # last; http providers without a `path` get ./providers/<name>.yaml.
@@ -357,97 +381,21 @@ rule-providers:
 {% endfor %}
 
 {% endfor %}
-  geosite-private:
+{% for provider in _rule_providers %}
+  {{ provider.name }}:
+{% if _rule_provider_base_url %}
+    type: http
+    url: {{ (_rule_provider_base_url ~ '/' ~ provider.path) | ansible.builtin.to_json }}
+    proxy: DIRECT
+{% else %}
     type: file
-    behavior: domain
+    path-in-bundle: {{ provider.path }}
+{% endif %}
+    behavior: {{ provider.behavior }}
     format: mrs
-    path: ./rules/geo/geosite/private.mrs
-    path-in-bundle: geo/geosite/private.mrs
+    path: ./rules/{{ provider.path }}
     interval: 2592000
-  geosite-cn:
-    type: file
-    behavior: domain
-    format: mrs
-    path: ./rules/geo/geosite/cn.mrs
-    path-in-bundle: geo/geosite/cn.mrs
-    interval: 2592000
-  geosite-gfw:
-    type: file
-    behavior: domain
-    format: mrs
-    path: ./rules/geo/geosite/gfw.mrs
-    path-in-bundle: geo/geosite/gfw.mrs
-    interval: 2592000
-  geosite-github:
-    type: file
-    behavior: domain
-    format: mrs
-    path: ./rules/geo/geosite/github.mrs
-    path-in-bundle: geo/geosite/github.mrs
-    interval: 2592000
-  geosite-google:
-    type: file
-    behavior: domain
-    format: mrs
-    path: ./rules/geo/geosite/google.mrs
-    path-in-bundle: geo/geosite/google.mrs
-    interval: 2592000
-  geosite-telegram:
-    type: file
-    behavior: domain
-    format: mrs
-    path: ./rules/geo/geosite/telegram.mrs
-    path-in-bundle: geo/geosite/telegram.mrs
-    interval: 2592000
-  geosite-steam:
-    type: file
-    behavior: domain
-    format: mrs
-    path: ./rules/geo/geosite/steam.mrs
-    path-in-bundle: geo/geosite/steam.mrs
-    interval: 2592000
-  geosite-steam@cn:
-    type: file
-    behavior: domain
-    format: mrs
-    path: ./rules/geo/geosite/steam@cn.mrs
-    path-in-bundle: geo/geosite/steam@cn.mrs
-    interval: 2592000
-  geosite-category-ai-!cn:
-    type: file
-    behavior: domain
-    format: mrs
-    path: ./rules/geo/geosite/category-ai-!cn.mrs
-    path-in-bundle: geo/geosite/category-ai-!cn.mrs
-    interval: 2592000
-  geosite-category-entertainment:
-    type: file
-    behavior: domain
-    format: mrs
-    path: ./rules/geo/geosite/category-entertainment.mrs
-    path-in-bundle: geo/geosite/category-entertainment.mrs
-    interval: 2592000
-  geoip-private:
-    type: file
-    behavior: ipcidr
-    format: mrs
-    path: ./rules/geo/geoip/private.mrs
-    path-in-bundle: geo/geoip/private.mrs
-    interval: 2592000
-  geoip-cn:
-    type: file
-    behavior: ipcidr
-    format: mrs
-    path: ./rules/geo/geoip/cn.mrs
-    path-in-bundle: geo/geoip/cn.mrs
-    interval: 2592000
-  geoip-telegram:
-    type: file
-    behavior: ipcidr
-    format: mrs
-    path: ./rules/geo/geoip/telegram.mrs
-    path-in-bundle: geo/geoip/telegram.mrs
-    interval: 2592000
+{% endfor %}
 
 # Custom overrides first (rendered only when the matching payload is set),
 # then the direct sets (geosite-steam@cn keeps the Steam CDN/download

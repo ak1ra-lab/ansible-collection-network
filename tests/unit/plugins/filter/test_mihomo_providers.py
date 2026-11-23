@@ -6,7 +6,7 @@
 Coverage follows the mihomo-setup incident and provider contracts:
 
 * the proxy-provider normalization (derived cache paths, reserved
-  `selfhost` name, always-injected file provider),
+  `selfhost` name, self-hosted file provider injection or omission),
 * the self-hosted node naming contract (selfhost tag, unique names, and the
   optional region-regex check), so nodes that would silently vanish from
   the selfhost-tier profile's `*-自建` groups fail the play.
@@ -58,6 +58,16 @@ def test_proxy_providers_derive_path_and_inject_selfhost() -> None:
 def test_proxy_providers_reserved_name_fails() -> None:
     with pytest.raises(AnsibleFilterError, match="reserved"):
         mihomo_proxy_providers({"providers": {"selfhost": {"type": "http", "url": "x"}}})
+
+
+def test_proxy_providers_can_omit_selfhost() -> None:
+    result = mihomo_proxy_providers(
+        {
+            "providers": {"airport-a": {"type": "http", "url": "https://sub.example/x"}},
+            "include_selfhost": False,
+        }
+    )
+    assert list(result) == ["airport-a"]
 
 
 def test_proxy_providers_must_be_mappings() -> None:

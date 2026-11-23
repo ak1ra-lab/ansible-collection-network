@@ -1,0 +1,10 @@
+---
+minor_changes:
+  - The ``mihomo_client`` role can render the bundled .mrs rule providers as
+    HTTP providers from ``mihomo_client_rule_provider_base_url`` and skip the
+    ``BundleMRS.7z`` download, so a generated profile can be used by mihomo
+    GUI clients that cannot read the local bundle.
+  - The ``mihomo_client_local_artifacts_dir`` render also writes a
+    ``<host>.subscription.yml`` GUI subscription profile when
+    ``mihomo_client_rule_provider_base_url`` is set, with inline self-hosted
+    nodes and no external-controller/secret.
