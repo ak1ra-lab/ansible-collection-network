@@ -202,7 +202,7 @@ destination rules.
 
 ### Custom rule sets
 
-The profile pre-fills eight inline rule providers; each one (and its rule)
+The profile pre-fills seven inline rule providers; each one (and its rule)
 only exists when the matching `mihomo_client_custom_*_payload` list is
 non-empty:
 
