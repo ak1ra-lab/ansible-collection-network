@@ -1,0 +1,24 @@
+---
+minor_changes:
+  - >-
+    The ``mihomo_server`` role can deploy an opt-in generic proxy listener.
+    ``mihomo_server_proxy_type`` selects HTTP, SOCKS5 or mixed; the default
+    SOCKS5 exposes the smallest surface. It uses per-user credentials and
+    optional TLS, and emits the matching client node(s) for chain landings.
+    SOCKS5/mixed support UDP but stay TCP-only unless
+    ``mihomo_server_proxy_udp`` is enabled.
+  - >-
+    The ``mihomo_client`` role can chain self-hosted nodes selected by
+    ``mihomo_client_selfhost_chain_protocols``; each non-HTTP/SOCKS5 protocol
+    keeps its direct node and gets a ``<name>-chain`` clone with
+    ``dialer-proxy`` pointed at the matching region ``- AUTO`` group. No
+    protocol is cloned by default; add ``ss`` (or another landing) explicitly.
+    ``mihomo_client_selfhost_chain_udp`` is the single UDP switch for
+    generated chain nodes and defaults to false; direct nodes keep their own
+    UDP setting.
+  - >-
+    HTTP/SOCKS5 self-hosted nodes are chain-only when listed in
+    ``mihomo_client_selfhost_chain_protocols`` (the default); the client role
+    writes ``dialer-proxy`` in place, never emits a direct variant, and fails
+    when no dialer can be resolved. Automatic chain expansion requires the
+    selfhost-tier profile and at least one airport provider.
