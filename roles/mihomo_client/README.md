@@ -67,7 +67,7 @@ group_vars).
 | --- | --- |
 | `/usr/local/bin/mihomo` | mihomo binary, deployed by `mihomo_install` (consumer playbook) |
 | `/etc/mihomo/config.yaml` | the rendered profile (`mihomo_client_config_template`) |
-| `/etc/mihomo/providers/selfhost.yaml` | self-hosted nodes (inline + `mihomo_server` artifacts), mode 0640 |
+| `/etc/mihomo/providers/selfhost.yaml` | self-hosted nodes (inline + `mihomo_server` artifacts, direct and optional `<name>-chain` variants), mode 0640 |
 | `/etc/mihomo/providers/` | airport subscription caches (role-created directory, contents user-managed) |
 | `/etc/mihomo/BundleMRS.7z` | rule-set bundle, deployed only in bundle mode (release download or explicit `*_src` file/URL) |
 | `/etc/systemd/system/mihomo.service` | service unit (`ExecStartPre` config test, capabilities for TUN + :53) |
@@ -250,13 +250,77 @@ node into the normal region groups; in the selfhost profile the tag
 additionally selects the `*-自建` tier.  At least one node source must exist,
 otherwise the role fails the play.
 
-For a chain-proxy deployment, set `mihomo_client_selfhost_tier: true` and
-declare `dialer-proxy` on the self-hosted node entries (inline or in the
-files named by `mihomo_client_selfhost_files`).  The target can be a region
-selector or its `- AUTO` group; the selector gives a predictable path while
-AUTO follows the airport latency.  SS nodes are the safe baseline for
-chaining: UDP-based protocols (hysteria2, tuic) and TLS-camouflage protocols
-(VLESS REALITY, AnyTLS) may not relay through an airport node.
+For a chain-proxy deployment, let the role add chained variants for the
+protocols you actually run:
+
+```yaml
+mihomo_client_selfhost_tier: true
+mihomo_client_selfhost_chain_enabled: true
+mihomo_client_selfhost_chain_protocols:
+  - ss
+  - http
+  - socks5
+mihomo_client_selfhost_chain_dialers:
+  US: "🇺🇸 美国节点 - AUTO"
+  JP: "🇯🇵 日本节点 - AUTO"
+  SG: "🇸🇬 新加坡节点 - AUTO"
+mihomo_client_selfhost_chain_udp: false
+```
+
+`mihomo_client_selfhost_chain_protocols` is the only protocol switch: no
+protocol is cloned by default.  The shipped default is `http`/`socks5`
+because those listeners must never be exposed directly; add `ss` (the chain
+landing implemented by `mihomo_server`) when the server runs shadowsocks, and
+add another type only when you actually have such a self-hosted node.
+
+For a node named `selfhost-US-node01-ss`, the role writes both:
+
+```yaml
+- name: selfhost-US-node01-ss          # direct, original udp value
+  udp: true
+- name: selfhost-US-node01-ss-chain    # clone
+  udp: false
+  dialer-proxy: 🇺🇸 美国节点 - AUTO
+```
+
+The region token is the second `-`-separated segment of the node name; it
+selects the dialer from `mihomo_client_selfhost_chain_dialers`, with
+`mihomo_client_selfhost_chain_default_dialer` as the fallback.  The
+recommended target is the region `- AUTO` url-test group because it is
+health-checked and automatic; a selector is also valid when the airport has
+nodes with very different peering to the VPS.  Never target a `*-自建` group:
+the filter rejects a dialer that matches the selfhost tag, and auto chain
+requires the selfhost-tier profile because the plain profile's region groups
+include selfhost nodes (which would let a chain select itself).
+
+HTTP and SOCKS5 are different: a listed `http`/`socks5` node is chain-only.
+The role writes `dialer-proxy` on the original node, never a direct variant,
+and fails when no dialer can be resolved.  Remove them from the list only when
+you do not deploy the generic proxy listener.  The `mihomo_server` listener
+takes users and defaults to SOCKS5 with TLS for exactly this use case; see the
+server role's
+[Generic HTTP/SOCKS landing](../mihomo_server/README.md#generic-httpsocks-landing)
+section.  Plain HTTP/SOCKS5 through an untrusted airport exposes the VPS
+proxy credentials and destinations, so keep TLS enabled and verify the
+certificate.
+
+The generated chain nodes default to `udp: false`.  This is deliberate: the
+direct node keeps UDP, while the chain path is TCP-only.  SS native UDP relay
+through an AnyTLS dialer is not reliable in practice, and a broken UDP path
+can make YouTube's QUIC retries surface as playback-interruption toasts.
+`mihomo_client_selfhost_chain_udp` is the single UDP switch for every
+generated chain node.  Direct nodes keep their own `udp` value.  HTTP has no
+UDP and ignores the switch.  A `mihomo_server` generic SOCKS5 landing also
+needs `mihomo_server_proxy_udp: true` on the server; both roles default to
+TCP-only.  Set it to true only after verifying UDP through the specific chain;
+otherwise keep UDP on the direct node.
+
+SS AEAD is the chain landing baseline implemented by `mihomo_server`; add
+`ss` explicitly to `mihomo_client_selfhost_chain_protocols` for it.  If you
+have VMess nodes from another source, add `vmess`; there is no VMess listener
+in `mihomo_server`.  UDP-transport protocols (hysteria2, tuic) and
+TLS-camouflage protocols (VLESS REALITY, AnyTLS) may not relay through an
+airport node; do not list them unless the airport is known to relay them.
 
 ### Subscription artifact
 

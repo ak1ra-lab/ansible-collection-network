@@ -23,7 +23,7 @@ argument_specs:
         required: false
       mihomo_client_selfhost_tier:
         description: Keep self-hosted nodes in a separate *-自建 tier for chain-proxy deployments instead of merging them into
-          the normal region groups.
+          the normal region groups. Required when automatic chain expansion is enabled.
         type: bool
         default: false
         required: false
@@ -85,6 +85,51 @@ argument_specs:
         description: Controller-local mihomo_server artifact files merged after the inline self-hosted nodes.
         type: list
         default: []
+        required: false
+      mihomo_client_selfhost_chain_enabled:
+        description: Clone chainable self-hosted nodes into <name>-chain variants with a dialer-proxy. Requires
+          mihomo_client_selfhost_tier and at least one proxy provider.
+        type: bool
+        default: false
+        required: false
+      mihomo_client_selfhost_chain_protocols:
+        description: Self-hosted landing protocols allowed to use a chain proxy. HTTP and SOCKS5 are chain-only
+          (dialer-proxy is written in place, no direct variant); every other listed protocol keeps the direct node
+          and gets a chained clone. No protocol is cloned by default; add ``ss`` when mihomo_server runs
+          shadowsocks.
+        type: list
+        default:
+          - http
+          - socks5
+        required: false
+      mihomo_client_selfhost_chain_suffix:
+        description: Suffix appended to the chained clone's node name. Must start with a hyphen.
+        type: str
+        default: '-chain'
+        required: false
+      mihomo_client_selfhost_chain_dialers:
+        description: Mapping of region token (US/SG/JP/HK/TW) to the airport group used as the chained clone's
+          dialer-proxy.
+        type: dict
+        default:
+          SG: 🇸🇬 新加坡节点 - AUTO
+          HK: 🇭🇰 香港节点 - AUTO
+          TW: 🇹🇼 台湾节点 - AUTO
+          JP: 🇯🇵 日本节点 - AUTO
+          US: 🇺🇸 美国节点 - AUTO
+        required: false
+      mihomo_client_selfhost_chain_default_dialer:
+        description: Dialer for self-hosted nodes whose name carries no known region token. Empty fails instead of
+          chaining through an unrelated region.
+        type: str
+        default: 🚀 所有节点 - AUTO
+        required: false
+      mihomo_client_selfhost_chain_udp:
+        description: UDP setting for every generated chain node, both clones and HTTP/SOCKS5 chain-only landings.
+          HTTP has no UDP and ignores it; a mihomo_server generic SOCKS5 landing also requires
+          mihomo_server_proxy_udp there. Keep false unless UDP through the specific airport chain has been verified.
+        type: bool
+        default: false
         required: false
       mihomo_client_custom_internal_nameservers:
         description: Resolvers for custom-internal-rule-set. Required when mihomo_client_custom_internal_rule_set_payload

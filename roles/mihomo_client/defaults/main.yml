@@ -110,10 +110,72 @@ mihomo_client_proxy_providers: {}
 # selfhost tag and a region token.  The plain profile merges them into the
 # normal region groups; the selfhost-tier profile additionally uses the tag
 # for its *-自建 groups.  For chain-proxy, enable
-# mihomo_client_selfhost_tier and add `dialer-proxy` to the node mappings or
-# artifacts.
+# mihomo_client_selfhost_tier and mihomo_client_selfhost_chain_enabled; the
+# role clones chainable nodes instead of mutating the direct nodes.
 mihomo_client_selfhost_proxies: []
 mihomo_client_selfhost_files: []
+
+# ── Self-hosted chain expansion ──────────────────────────────────────────────
+#
+# A chain deployment needs both the original direct node and a relayed
+# variant.  The role keeps the original untouched and appends a
+# <name><suffix> clone whose `dialer-proxy` points at an airport group.  The
+# clone is recognised by the same selfhost tag and region token, so both
+# variants land in the *-自建 selector groups.
+#
+# Auto chain requires the selfhost-tier profile: its region *-AUTO groups
+# exclude selfhost nodes, so a chained node cannot select itself (or another
+# selfhost node) as its dialer.  The plain profile merges selfhost nodes into
+# the normal groups and would recurse.
+mihomo_client_selfhost_chain_enabled: false
+
+# Landing protocols allowed to use a chain proxy; this is the only switch, so
+# add a protocol only when you actually have such self-hosted nodes.  HTTP and
+# SOCKS5 are chain-only: the role writes `dialer-proxy` on the original node
+# (no direct variant) and fails when it cannot resolve one.  Every other
+# listed protocol keeps its direct node and gets a <name><suffix> clone when
+# chain_enabled is true.  The default list therefore protects the generic
+# proxy listener without cloning anything by default; add `ss` (the chain
+# landing implemented by mihomo_server) when the server runs shadowsocks.
+# Do not add UDP transport protocols (hysteria2/tuic) or TLS-camouflage
+# protocols (VLESS REALITY/AnyTLS) unless the airport is known to relay them.
+mihomo_client_selfhost_chain_protocols:
+  - http
+  - socks5
+
+# Suffix appended to the chained clone's name.  It must start with `-` so the
+# clone stays a distinct node while keeping the original name a prefix.
+mihomo_client_selfhost_chain_suffix: "-chain"
+
+# Region token -> airport group used as the chained clone's dialer.  The
+# token is read from the second `-`-separated segment of the generated node
+# name (`selfhost-US-node01-ss` -> US).  The recommended target is the
+# region's url-test `- AUTO` group: it is automatically health-checked and
+# matches the landing's region.  A selector is also valid when the airport
+# has nodes with very different peering to the VPS.  Never point this at a
+# `*-自建` group: the role rejects a target that matches the selfhost tag.
+mihomo_client_selfhost_chain_dialers:
+  SG: "🇸🇬 新加坡节点 - AUTO"
+  HK: "🇭🇰 香港节点 - AUTO"
+  TW: "🇹🇼 台湾节点 - AUTO"
+  JP: "🇯🇵 日本节点 - AUTO"
+  US: "🇺🇸 美国节点 - AUTO"
+
+# Fallback for node names without a known region token.  Use the catch-all
+# airport AUTO group, or an empty string to fail instead of chaining through
+# an unrelated region.
+mihomo_client_selfhost_chain_default_dialer: "🚀 所有节点 - AUTO"
+
+# UDP on every generated chain node, both clones and chain-only landings.
+# The default keeps a chain landing TCP-only: SS native UDP relay through an
+# AnyTLS dialer is not reliable in practice, and a broken UDP path can make
+# YouTube's QUIC retries surface as playback-interruption toasts.  Direct
+# nodes keep their own `udp` value.  HTTP has no UDP and ignores this option.
+# The mihomo_server generic SOCKS5 listener can carry UDP only when
+# mihomo_server_proxy_udp is enabled there.  Set this to true only after
+# verifying UDP through the specific chain; a quieter alternative is to route
+# UDP to the direct node.
+mihomo_client_selfhost_chain_udp: false
 
 # ── Custom rule sets (inline rule providers) ─────────────────────────────────
 

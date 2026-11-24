@@ -32,6 +32,14 @@ _mihomo_client_modules_file: /etc/modules-load.d/ansible-mihomo-client.conf
 # mihomo's provider hot reload can leave stale nodes in memory.
 _mihomo_client_selfhost_provider: "{{ mihomo_client_etc_dir }}/providers/selfhost.yaml"
 
+# Shipped profile template for the selected tier.  Validation compares the
+# effective mihomo_client_config_template with this to tell the plain default
+# apart from an explicit (possibly selfhost-tier) template override.
+_mihomo_client_default_config_template: >-
+  {{ 'etc/mihomo/config.selfhost.yaml.j2'
+     if mihomo_client_selfhost_tier | default(false) | ansible.builtin.bool
+     else 'etc/mihomo/config.yaml.j2' }}
+
 # Naming contract of the self-hosted nodes: the tag is what the selfhost-tier
 # template's `selfhost|自建` group filters match (the plain template merges
 # the nodes into the normal region groups; keep the tag in sync when editing

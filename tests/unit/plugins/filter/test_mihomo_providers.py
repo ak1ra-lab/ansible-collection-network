@@ -24,6 +24,7 @@ from ansible_collections.ak1ra_lab.network.plugins.filter.mihomo_providers impor
 )
 
 PATTERN = "selfhost|自建"
+UUID_A = "11111111-1111-1111-1111-111111111111"
 REGIONS = [
     {"emoji": "🇺🇸", "label": "美国节点", "regex": "(?i:\\bUS[A]?\\d*\\b|美国)"},
     {"emoji": "🚀", "label": "所有节点", "regex": ".+", "catch_all": True},
@@ -122,3 +123,186 @@ def test_selfhost_node_without_name_fails() -> None:
 
 def test_selfhost_nodes_may_be_empty() -> None:
     assert validate([]) == {"proxies": []}
+
+
+# ── chain expansion ──────────────────────────────────────────────────────────
+
+
+def chain_config(**overrides: Any) -> dict[str, Any]:
+    config: dict[str, Any] = {
+        "enabled": True,
+        "protocols": ["ss", "http", "socks5"],
+        "suffix": "-chain",
+        "dialers": {"US": "🇺🇸 美国节点 - AUTO"},
+        "default_dialer": "🚀 所有节点 - AUTO",
+        "udp": False,
+    }
+    config.update(overrides)
+    return config
+
+
+def test_chain_clones_configured_protocols_and_preserves_direct_nodes() -> None:
+    nodes = [
+        {"name": "selfhost-US-node01-ss", "type": "ss", "udp": True, "password": "ss-pw"},
+        {"name": "selfhost-US-node01-vmess", "type": "vmess", "udp": True, "uuid": UUID_A},
+    ]
+    # VMess is not implemented by mihomo_server; an external VMess node can
+    # still opt in by adding it to chain.protocols.
+    result = validate(nodes, chain=chain_config(protocols=["ss", "vmess"]))["proxies"]
+    assert [node["name"] for node in result] == [
+        "selfhost-US-node01-ss",
+        "selfhost-US-node01-ss-chain",
+        "selfhost-US-node01-vmess",
+        "selfhost-US-node01-vmess-chain",
+    ]
+    direct_ss, chain_ss, direct_vmess, chain_vmess = result
+    assert direct_ss["udp"] is True
+    assert "dialer-proxy" not in direct_ss
+    assert chain_ss["udp"] is False
+    assert chain_ss["dialer-proxy"] == "🇺🇸 美国节点 - AUTO"
+    assert direct_vmess["udp"] is True
+    assert "dialer-proxy" not in direct_vmess
+    assert chain_vmess["udp"] is False
+    assert chain_vmess["dialer-proxy"] == "🇺🇸 美国节点 - AUTO"
+
+
+def test_chain_skips_non_chainable_types() -> None:
+    nodes = [
+        {"name": "selfhost-US-node01-anytls", "type": "anytls"},
+        {"name": "selfhost-US-node01-trojan", "type": "trojan"},
+    ]
+    result = validate(nodes, chain=chain_config())["proxies"]
+    assert result == nodes
+
+
+def test_chain_listed_http_is_chain_only() -> None:
+    node = {
+        "name": "selfhost-US-node01-http",
+        "type": "http",
+        "username": "alice",
+        "password": "http-pw",
+    }
+    result = validate([node], chain=chain_config())["proxies"]
+    assert len(result) == 1
+    assert result[0]["name"] == "selfhost-US-node01-http"
+    assert result[0]["dialer-proxy"] == "🇺🇸 美国节点 - AUTO"
+    assert "udp" not in result[0]
+
+
+def test_chain_http_ignores_the_unified_udp_switch() -> None:
+    node = {"name": "selfhost-US-node01-http", "type": "http"}
+    result = validate([node], chain=chain_config(udp=True))["proxies"]
+    assert "udp" not in result[0]
+
+
+def test_chain_listed_http_fails_without_a_dialer() -> None:
+    node = {"name": "selfhost-US-node01-http", "type": "http"}
+    with pytest.raises(AnsibleFilterError, match="requires a\\s+dialer-proxy"):
+        validate([node])
+
+
+def test_chain_default_protocols_leave_ss_direct() -> None:
+    # The filter mirrors the role default: HTTP/SOCKS5 are chain-only, and no
+    # other protocol is cloned until the user adds it to chain.protocols.
+    nodes: list[dict[str, Any]] = [
+        {"name": "selfhost-US-node01-ss", "type": "ss", "udp": True},
+        {"name": "selfhost-US-node01-http", "type": "http"},
+    ]
+    result = validate(nodes, chain={"dialers": {"US": "🇺🇸 美国节点 - AUTO"}})["proxies"]
+    assert [node["name"] for node in result] == [
+        "selfhost-US-node01-ss",
+        "selfhost-US-node01-http",
+    ]
+    assert "dialer-proxy" not in result[0]
+    assert result[1]["dialer-proxy"] == "🇺🇸 美国节点 - AUTO"
+
+
+def test_chain_removed_protocol_is_not_enforced() -> None:
+    # The list is authoritative: removing HTTP opts out of the chain-only
+    # guard for that node type.
+    node = {"name": "selfhost-US-node01-http", "type": "http"}
+    assert validate([node], chain=chain_config(protocols=["ss"]))["proxies"] == [node]
+
+
+def test_chain_socks5_follows_the_unified_udp_switch() -> None:
+    node = {"name": "selfhost-US-node01-socks5", "type": "socks5", "udp": True}
+    result = validate([node], chain=chain_config(udp=True))["proxies"]
+    assert len(result) == 1
+    assert result[0]["udp"] is True
+    assert result[0]["dialer-proxy"] == "🇺🇸 美国节点 - AUTO"
+
+
+def test_chain_socks5_defaults_tcp_only() -> None:
+    node = {"name": "selfhost-US-node01-socks5", "type": "socks5", "udp": True}
+    result = validate([node], chain=chain_config())["proxies"]
+    assert result[0]["udp"] is False
+
+
+def test_chain_manual_dialer_wins_and_is_not_cloned() -> None:
+    node = {
+        "name": "selfhost-US-node01-ss",
+        "type": "ss",
+        "dialer-proxy": "✈️ 固定前置",
+    }
+    result = validate([node], chain=chain_config())["proxies"]
+    assert result == [node]
+
+
+def test_chain_rejects_a_selfhost_dialer() -> None:
+    with pytest.raises(AnsibleFilterError, match="self-hosted group"):
+        validate(
+            [{"name": "selfhost-US-node01-ss", "type": "ss"}],
+            chain=chain_config(dialers={"US": "🇺🇸 美国节点 - 自建"}),
+        )
+
+
+def test_chain_rejects_direct_on_a_chain_only_landing() -> None:
+    node = {
+        "name": "selfhost-US-node01-http",
+        "type": "http",
+        "dialer-proxy": "DIRECT",
+    }
+    with pytest.raises(AnsibleFilterError, match="must be chained"):
+        validate([node], chain=chain_config())
+
+
+def test_chain_clone_name_collision_fails() -> None:
+    nodes = [
+        {"name": "selfhost-US-node01-ss", "type": "ss"},
+        {
+            "name": "selfhost-US-node01-ss-chain",
+            "type": "ss",
+            "dialer-proxy": "✈️ 固定前置",
+        },
+    ]
+    with pytest.raises(AnsibleFilterError, match="collides"):
+        validate(nodes, chain=chain_config())
+
+
+@pytest.mark.parametrize("value", ["chain", "-chain chain", "-"])
+def test_chain_suffix_validation_values(value: str) -> None:
+    # The suffix must be at least a hyphen plus one character: `-` alone would
+    # produce a noisy `<name>-` node and is rejected by the filter.
+    with pytest.raises(AnsibleFilterError, match="chain.suffix"):
+        validate(
+            [{"name": "selfhost-US-node01-ss", "type": "ss"}],
+            chain=chain_config(suffix=value),
+        )
+
+
+def test_chain_default_dialer_falls_back_for_unknown_regions() -> None:
+    nodes = [{"name": "selfhost-US-node01-ss", "type": "ss"}]
+    result = validate(nodes, chain=chain_config(dialers={"JP": "🇯🇵 日本节点 - AUTO"}))["proxies"]
+    assert result[1]["dialer-proxy"] == "🚀 所有节点 - AUTO"
+
+
+def test_chain_udp_can_be_enabled_explicitly() -> None:
+    nodes = [{"name": "selfhost-US-node01-ss", "type": "ss", "udp": True}]
+    result = validate(nodes, chain=chain_config(udp=True))["proxies"]
+    assert result[1]["udp"] is True
+
+
+def test_chain_disabled_leaves_chainable_nodes_unchanged() -> None:
+    nodes = [{"name": "selfhost-US-node01-ss", "type": "ss", "udp": True}]
+    result = validate(nodes, chain=chain_config(enabled=False))["proxies"]
+    assert result == nodes

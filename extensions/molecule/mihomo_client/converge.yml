@@ -45,6 +45,24 @@
         dest: /tmp/molecule-mihomo-client/molecule-node03.proxies.yml
         mode: "0644"
 
+- name: "validate a custom selfhost-tier template without the tier flag"
+  hosts: all
+  gather_facts: false
+  vars:
+    # A custom template can already be the selfhost-tier profile; the chain
+    # profile validation must accept that without mihomo_client_selfhost_tier.
+    mihomo_client_config_template: etc/mihomo/config.selfhost.yaml.j2
+    mihomo_client_selfhost_chain_enabled: true
+    mihomo_client_proxy_providers:
+      airport:
+        type: http
+        url: https://example.invalid/sub
+  tasks:
+    - name: run only the mihomo_client contract validation
+      ansible.builtin.include_role:
+        name: ak1ra_lab.network.mihomo_client
+        tasks_from: validation
+
 - name: "apply the mihomo client (mihomo_client_state: present)"
   hosts: all
   gather_facts: true

@@ -77,6 +77,54 @@
         (got: {{ mihomo_client_selfhost_files | ansible.builtin.type_debug }})
     quiet: true
 
+- name: validate the mihomo_client self-hosted chain settings
+  ansible.builtin.assert:
+    that:
+      - mihomo_client_selfhost_chain_protocols | ansible.builtin.type_debug == 'list'
+      - mihomo_client_selfhost_chain_suffix | ansible.builtin.type_debug == 'str'
+      - >-
+        (mihomo_client_selfhost_chain_suffix | length > 0)
+        and (mihomo_client_selfhost_chain_suffix is ansible.builtin.match('^-[^\s]+$'))
+      - mihomo_client_selfhost_chain_dialers | ansible.builtin.type_debug == 'dict'
+      - mihomo_client_selfhost_chain_default_dialer | ansible.builtin.type_debug == 'str'
+    fail_msg: |
+      mihomo_client self-hosted chain settings are invalid:
+        chain_protocols must be a list,
+        chain_suffix must start with '-' and contain no whitespace,
+        chain_dialers must be a mapping, and chain_default_dialer must be a
+        string. Got:
+          protocols:      {{ mihomo_client_selfhost_chain_protocols }}
+          suffix:         {{ mihomo_client_selfhost_chain_suffix }}
+          dialers:        {{ mihomo_client_selfhost_chain_dialers | ansible.builtin.type_debug }}
+          default_dialer: {{ mihomo_client_selfhost_chain_default_dialer }}
+    quiet: true
+
+- name: "validate the mihomo_client self-hosted chain profile (mihomo_client_state: present)"
+  when:
+    - mihomo_client_state == 'present'
+    - mihomo_client_selfhost_chain_enabled | ansible.builtin.bool
+  vars:
+    _mihomo_client_config_template_is_default: >-
+      {{ mihomo_client_config_template == _mihomo_client_default_config_template }}
+  ansible.builtin.assert:
+    that:
+      - >-
+        (mihomo_client_selfhost_tier | ansible.builtin.bool)
+        or not (_mihomo_client_config_template_is_default | ansible.builtin.bool)
+      - mihomo_client_proxy_providers | length > 0
+    fail_msg: |
+      automatic chain expansion requires the selfhost-tier profile and at
+      least one airport provider:
+        selfhost_tier:    {{ mihomo_client_selfhost_tier }}
+        config_template:  {{ mihomo_client_config_template }}
+        proxy_providers:  {{ mihomo_client_proxy_providers | length }}
+      Set mihomo_client_selfhost_tier: true, or point
+      mihomo_client_config_template at a custom template that keeps the
+      *-自建 tier separate. The plain profile merges selfhost nodes into its
+      region groups, so a chained node could select itself as its dialer.
+      A provider is needed for the region *-AUTO groups used by the clones.
+    quiet: true
+
 - name: validate the mihomo_client custom rule set types
   ansible.builtin.assert:
     that:

@@ -32,6 +32,7 @@ TEMPLATE_PATHS = {
 
 from ansible_collections.ak1ra_lab.network.plugins.filter.mihomo_providers import (
     mihomo_proxy_providers,
+    mihomo_selfhost_proxies,
 )
 from ansible_collections.ak1ra_lab.network.plugins.filter.pretty_yaml import (
     to_pretty_yaml,
@@ -202,6 +203,14 @@ def test_default_template_selection(mihomo_client_defaults: dict[str, Any]) -> N
     assert template.render(mihomo_client_selfhost_tier=True).strip() == "etc/mihomo/config.selfhost.yaml.j2"
 
 
+def test_default_chain_protocols_are_chain_only_listeners(
+    mihomo_client_defaults: dict[str, Any],
+) -> None:
+    # No protocol is cloned by default.  The default list only protects the
+    # generic HTTP/SOCKS5 listener; users opt in to ss or any other landing.
+    assert mihomo_client_defaults["mihomo_client_selfhost_chain_protocols"] == ["http", "socks5"]
+
+
 def test_rendered_profile_values(mihomo_client_defaults: dict[str, Any]) -> None:
     profile = render_profile(
         profile_vars(mihomo_client_defaults, mihomo_client_mixed_port=7892, mihomo_client_api_secret="s3cret")
@@ -263,6 +272,98 @@ def test_subscription_render_inlines_selfhost_and_omits_api(
 
 
 # ── conditional custom rule sets ─────────────────────────────────────────────
+
+
+def test_subscription_render_keeps_chain_variants(
+    mihomo_client_defaults: dict[str, Any],
+) -> None:
+    nodes = [
+        {
+            "name": "selfhost-US-test-ss",
+            "type": "ss",
+            "server": "192.0.2.10",
+            "port": 8388,
+            "cipher": "aes-128-gcm",
+            "password": "test",
+            "udp": True,
+        },
+        {
+            "name": "selfhost-US-test-ss-chain",
+            "type": "ss",
+            "server": "192.0.2.10",
+            "port": 8388,
+            "cipher": "aes-128-gcm",
+            "password": "test",
+            "udp": False,
+            "dialer-proxy": "🇺🇸 美国节点 - AUTO",
+        },
+    ]
+    profile = render_profile(
+        profile_vars(
+            mihomo_client_defaults,
+            mihomo_client_rule_provider_base_url="https://rules.example",
+            _mihomo_client_subscription_render=True,
+            _mihomo_client_selfhost_nodes=nodes,
+        ),
+        template="selfhost",
+    )
+
+    assert profile["proxies"] == nodes
+    chain = next(node for node in profile["proxies"] if node["name"].endswith("-chain"))
+    assert chain["dialer-proxy"] == "🇺🇸 美国节点 - AUTO"
+    assert chain["udp"] is False
+
+
+def test_selfhost_provider_template_forces_chain_only_listings() -> None:
+    template_path = TEMPLATE_DIR / "providers" / "selfhost.yaml.j2"
+    environment = jinja2.Environment(
+        undefined=jinja2.StrictUndefined,
+        trim_blocks=True,
+        lstrip_blocks=True,
+    )
+    environment.filters.update(
+        {
+            "ak1ra_lab.network.mihomo_selfhost_proxies": mihomo_selfhost_proxies,
+            "ak1ra_lab.network.to_pretty_yaml": to_pretty_yaml,
+        }
+    )
+    nodes = [
+        {
+            "name": "selfhost-US-test-ss",
+            "type": "ss",
+            "server": "192.0.2.10",
+            "port": 8388,
+            "cipher": "aes-128-gcm",
+            "password": "test",
+            "udp": True,
+        },
+        {
+            "name": "selfhost-US-test-http",
+            "type": "http",
+            "server": "192.0.2.10",
+            "port": 9448,
+            "username": "alice",
+            "password": "http-test",
+        },
+    ]
+    rendered = yaml.safe_load(
+        environment.from_string(template_path.read_text(encoding="utf-8")).render(
+            _mihomo_client_selfhost_nodes=nodes,
+            _mihomo_client_selfhost_pattern="selfhost|自建",
+            mihomo_client_selfhost_chain_protocols=["http", "socks5"],
+            mihomo_client_selfhost_chain_suffix="-chain",
+            mihomo_client_selfhost_chain_dialers={"US": "🇺🇸 美国节点 - AUTO"},
+            mihomo_client_selfhost_chain_default_dialer="🚀 所有节点 - AUTO",
+            mihomo_client_selfhost_chain_udp=False,
+        )
+    )
+
+    assert [node["name"] for node in rendered["proxies"]] == [
+        "selfhost-US-test-ss",
+        "selfhost-US-test-http",
+    ]
+    assert "dialer-proxy" not in rendered["proxies"][0]
+    assert rendered["proxies"][1]["dialer-proxy"] == "🇺🇸 美国节点 - AUTO"
 
 
 def test_custom_rule_sets_render_when_payloads_are_set(
