@@ -51,6 +51,7 @@
       - mihomo_server_vless_users | ansible.builtin.type_debug == 'list'
       - mihomo_server_tuic_users | ansible.builtin.type_debug == 'list'
       - mihomo_server_anytls_users | ansible.builtin.type_debug == 'list'
+      - mihomo_server_proxy_users | ansible.builtin.type_debug == 'list'
     fail_msg: |
       mihomo_server user lists must be lists of {name, password, uuid?}
       mappings, got:
@@ -59,6 +60,16 @@
         vless:     {{ mihomo_server_vless_users | ansible.builtin.type_debug }}
         tuic:      {{ mihomo_server_tuic_users | ansible.builtin.type_debug }}
         anytls:    {{ mihomo_server_anytls_users | ansible.builtin.type_debug }}
+        proxy:     {{ mihomo_server_proxy_users | ansible.builtin.type_debug }}
+    quiet: true
+
+- name: validate the mihomo_server generic proxy type
+  ansible.builtin.assert:
+    that:
+      - mihomo_server_proxy_type in ['http', 'socks', 'mixed']
+    fail_msg: >-
+      mihomo_server_proxy_type must be http, socks or mixed
+      (got: {{ mihomo_server_proxy_type }})
     quiet: true
 
 - name: validate the mihomo_server vless REALITY option types
@@ -260,7 +271,9 @@
              and not (mihomo_server_vless_reality_enabled | ansible.builtin.bool))
          or (mihomo_server_enable_tuic | ansible.builtin.bool)
          or ((mihomo_server_enable_anytls | ansible.builtin.bool)
-             and mihomo_server_anytls_security_mode != 'jls') }}
+             and mihomo_server_anytls_security_mode != 'jls')
+         or ((mihomo_server_proxy_enabled | ansible.builtin.bool)
+             and (mihomo_server_proxy_tls | ansible.builtin.bool)) }}
   ansible.builtin.assert:
     that:
       - >-
@@ -269,8 +282,9 @@
             and (mihomo_server_tls_key_path | length > 0))
     fail_msg: |
       TLS-using protocols are enabled (trojan, hysteria2, tuic, vless without
-      REALITY, anytls in certificate mode) but the certificate/key paths are
-      not both set; mihomo has no built-in ACME.
+      REALITY, anytls in certificate mode, or the proxy listener with TLS)
+      but the certificate/key paths are not both set; mihomo has no built-in
+      ACME.
         certificate: {{ 'set' if mihomo_server_tls_certificate_path | length > 0 else 'empty' }}
         key:         {{ 'set' if mihomo_server_tls_key_path | length > 0 else 'empty' }}
     quiet: true

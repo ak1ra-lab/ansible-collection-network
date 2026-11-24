@@ -6,8 +6,8 @@
 Coverage follows the mihomo listener schema (verified against
 wiki.metacubex.one) and the client-facing naming contract:
 
-* shadowsocks is single-user; trojan/vless take user lists; hysteria2, tuic
-  and anytls take name/uuid -> password mappings,
+* shadowsocks is single-user; trojan/vless and the generic proxy listener take
+  user lists; hysteria2, tuic and anytls take name/uuid -> password mappings,
 * TLS fields are flat on every TLS-using listener and both paths are
   mandatory (mihomo has no built-in ACME),
 * enabled listeners must not share ports,
@@ -44,6 +44,8 @@ def server_spec(**overrides: Any) -> dict[str, Any]:
         "vless_reality_enabled": False,
         "enable_tuic": False,
         "enable_anytls": False,
+        "enable_proxy": False,
+        "proxy_type": "socks",
         "tls_certificate_path": CERT,
         "tls_key_path": KEY,
     }
@@ -151,6 +153,111 @@ def test_listener_order_and_schema() -> None:
     assert anytls["users"] == {"alice": "anytls-pw"}
     assert "padding-scheme" not in anytls
     assert anytls["certificate"] == CERT
+
+
+def test_proxy_listener_socks_schema() -> None:
+    config = mihomo_server_config(
+        server_spec(
+            enable_proxy=True,
+            proxy_users=[{"name": "alice", "password": "proxy-pw"}],
+        )
+    )
+    listeners = {listener["name"]: listener for listener in config["listeners"]}
+    assert [listener["name"] for listener in config["listeners"]] == ["proxy-in"]
+
+    proxy = listeners["proxy-in"]
+    assert proxy["type"] == "socks"
+    assert proxy["port"] == 9448
+    assert proxy["users"] == [{"username": "alice", "password": "proxy-pw"}]
+    assert proxy["udp"] is False
+    assert proxy["certificate"] == CERT
+    assert proxy["private-key"] == KEY
+
+
+def test_proxy_listener_socks_can_enable_udp() -> None:
+    config = mihomo_server_config(
+        server_spec(
+            enable_proxy=True,
+            proxy_udp=True,
+            proxy_users=[{"name": "alice", "password": "proxy-pw"}],
+        )
+    )
+    assert config["listeners"][0]["udp"] is True
+
+
+def test_proxy_listener_http_schema() -> None:
+    config = mihomo_server_config(
+        server_spec(
+            enable_proxy=True,
+            proxy_type="http",
+            proxy_udp=True,
+            proxy_users=[{"name": "alice", "password": "proxy-pw"}],
+        )
+    )
+    proxy = config["listeners"][0]
+    assert proxy["type"] == "http"
+    assert "udp" not in proxy
+
+
+def test_proxy_listener_mixed_schema() -> None:
+    config = mihomo_server_config(
+        server_spec(
+            enable_proxy=True,
+            proxy_type="mixed",
+            proxy_users=[{"name": "alice", "password": "proxy-pw"}],
+        )
+    )
+    proxy = config["listeners"][0]
+    assert proxy["type"] == "mixed"
+    assert proxy["udp"] is False
+
+
+def test_proxy_listener_mixed_can_enable_udp() -> None:
+    config = mihomo_server_config(
+        server_spec(
+            enable_proxy=True,
+            proxy_type="mixed",
+            proxy_udp=True,
+            proxy_users=[{"name": "alice", "password": "proxy-pw"}],
+        )
+    )
+    assert config["listeners"][0]["udp"] is True
+
+
+def test_proxy_listener_can_be_plain() -> None:
+    config = mihomo_server_config(
+        server_spec(
+            enable_proxy=True,
+            proxy_users=[{"name": "alice", "password": "proxy-pw"}],
+            proxy_tls=False,
+        )
+    )
+    proxy = config["listeners"][0]
+    assert "certificate" not in proxy
+    assert "private-key" not in proxy
+
+
+def test_proxy_tls_requires_the_shared_certificate_pair() -> None:
+    with pytest.raises(AnsibleFilterError, match="proxy enabled but tls_certificate_path"):
+        mihomo_server_config(
+            server_spec(
+                enable_proxy=True,
+                proxy_users=[{"name": "alice", "password": "proxy-pw"}],
+                tls_certificate_path="",
+                tls_key_path="",
+            )
+        )
+
+
+def test_proxy_type_validation() -> None:
+    with pytest.raises(AnsibleFilterError, match="proxy_type must be one of"):
+        mihomo_server_config(
+            server_spec(
+                enable_proxy=True,
+                proxy_type="socks5",
+                proxy_users=[{"name": "alice", "password": "proxy-pw"}],
+            )
+        )
 
 
 def test_default_protocol_profile() -> None:
@@ -703,6 +810,118 @@ def test_client_proxies_require_hostname_and_region() -> None:
         mihomo_server_client_proxies(all_protocols(hostname="node01.example.com"))
     with pytest.raises(AnsibleFilterError, match="region must be"):
         mihomo_server_client_proxies(all_protocols(hostname="node01.example.com", region="two words"))
+
+
+def test_proxy_client_nodes_default_to_socks5() -> None:
+    proxies = mihomo_server_client_proxies(
+        server_spec(
+            hostname="node01.example.com",
+            region="US",
+            enable_proxy=True,
+            proxy_users=[{"name": "alice", "password": "proxy-pw"}],
+        )
+    )["proxies"]
+    assert [proxy["name"] for proxy in proxies] == ["selfhost-US-node01-alice-socks5"]
+    socks = proxies[0]
+    assert socks["type"] == "socks5"
+    assert socks["server"] == "node01.example.com"
+    assert socks["port"] == 9448
+    assert socks["username"] == "alice"
+    assert socks["password"] == "proxy-pw"
+    assert socks["udp"] is False
+    assert socks["tls"] is True
+    assert socks["sni"] == "node01.example.com"
+    assert socks["skip-cert-verify"] is False
+
+
+def test_proxy_client_socks_node_can_enable_udp() -> None:
+    proxies = mihomo_server_client_proxies(
+        server_spec(
+            hostname="node01.example.com",
+            region="US",
+            enable_proxy=True,
+            proxy_udp=True,
+            proxy_users=[{"name": "alice", "password": "proxy-pw"}],
+        )
+    )["proxies"]
+    assert proxies[0]["type"] == "socks5"
+    assert proxies[0]["udp"] is True
+
+
+def test_proxy_client_nodes_http_only() -> None:
+    proxies = mihomo_server_client_proxies(
+        server_spec(
+            hostname="node01.example.com",
+            region="US",
+            enable_proxy=True,
+            proxy_type="http",
+            proxy_users=[{"name": "alice", "password": "proxy-pw"}],
+        )
+    )["proxies"]
+    assert [proxy["name"] for proxy in proxies] == ["selfhost-US-node01-alice-http"]
+    assert proxies[0]["type"] == "http"
+    assert "udp" not in proxies[0]
+
+
+def test_proxy_client_nodes_mixed_emit_both_types() -> None:
+    proxies = mihomo_server_client_proxies(
+        server_spec(
+            hostname="node01.example.com",
+            region="US",
+            enable_proxy=True,
+            proxy_type="mixed",
+            proxy_users=[{"name": "alice", "password": "proxy-pw"}],
+        )
+    )["proxies"]
+    assert [proxy["name"] for proxy in proxies] == [
+        "selfhost-US-node01-alice-http",
+        "selfhost-US-node01-alice-socks5",
+    ]
+    assert proxies[0]["type"] == "http"
+    assert proxies[1]["type"] == "socks5"
+    assert proxies[1]["udp"] is False
+
+
+def test_proxy_client_nodes_can_be_plain() -> None:
+    proxies = mihomo_server_client_proxies(
+        server_spec(
+            hostname="node01.example.com",
+            region="US",
+            enable_proxy=True,
+            proxy_users=[{"name": "alice", "password": "proxy-pw"}],
+            proxy_tls=False,
+        )
+    )["proxies"]
+    for proxy in proxies:
+        assert "tls" not in proxy
+        assert "sni" not in proxy
+        assert "skip-cert-verify" not in proxy
+
+
+def test_proxy_client_nodes_are_chain_only() -> None:
+    proxies = mihomo_server_client_proxies(
+        server_spec(
+            hostname="node01.example.com",
+            region="US",
+            enable_proxy=True,
+            proxy_users=[{"name": "alice", "password": "proxy-pw"}],
+        )
+    )["proxies"]
+    with pytest.raises(AnsibleFilterError, match="requires a dialer-proxy"):
+        mihomo_selfhost_proxies({"proxies": proxies, "selfhost_pattern": "selfhost|自建"})
+
+    chained = mihomo_selfhost_proxies(
+        {
+            "proxies": proxies,
+            "selfhost_pattern": "selfhost|自建",
+            "chain": {
+                "enabled": True,
+                "protocols": ["http", "socks5"],
+                "dialers": {"US": "🇺🇸 美国节点 - AUTO"},
+            },
+        }
+    )["proxies"]
+    assert [proxy["dialer-proxy"] for proxy in chained] == ["🇺🇸 美国节点 - AUTO"]
 
 
 # ── cross-role contract ──────────────────────────────────────────────────────

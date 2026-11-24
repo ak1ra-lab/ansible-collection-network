@@ -45,8 +45,8 @@ mihomo_server_external_controller_secret: ""
 #
 # Default profile: shadowsocks (certificate-free fallback), vless with
 # REALITY + XTLS Vision (TCP primary), hysteria2 (UDP fast path) and anytls
-# (TLS/TCP fallback) are enabled; trojan and tuic are opt-in.  Every protocol
-# stays available through its switch.
+# (TLS/TCP fallback) are enabled; trojan, tuic and the generic proxy listener
+# are opt-in.  Every protocol stays available through its switch.
 #
 # Ports are plain role defaults, not a protocol convention: 9442-9447 keep
 # the listeners in one predictable block and avoid the historical
@@ -188,6 +188,25 @@ mihomo_server_anytls_client_fingerprint: "chrome"
 mihomo_server_anytls_idle_session_check_interval: 30
 mihomo_server_anytls_idle_session_timeout: 30
 mihomo_server_anytls_min_idle_session: 0
+
+# Optional generic proxy listener for a chain landing.  proxy_type picks
+# http, socks or mixed; the default socks exposes only SOCKS5, which is the
+# smallest surface for a chain landing.  A plain listener is trivially
+# blocking- and credential-sniffing-prone, so the client role forces every
+# generated HTTP/SOCKS5 node through a dialer-proxy.  TLS defaults to true and
+# reuses the certificate/key pair above; set it to false only for a
+# deliberately plain listener that is never exposed through an untrusted
+# relay.  mihomo supports UDP on socks and mixed listeners, but the role keeps
+# them TCP-only by default so a chain does not depend on the airport carrying
+# UDP; set proxy_udp true only when every hop supports it.  HTTP has no UDP
+# option and ignores proxy_udp.
+mihomo_server_proxy_enabled: false
+mihomo_server_proxy_type: socks
+mihomo_server_proxy_port: 9448
+mihomo_server_proxy_udp: false
+# Users: [{name, password}] (generated when empty)
+mihomo_server_proxy_users: []
+mihomo_server_proxy_tls: true
 
 # Raw extra listeners appended to the generated ones (escape hatch for
 # protocols the generated contract does not cover yet).  Each entry needs

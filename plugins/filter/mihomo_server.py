@@ -10,7 +10,7 @@ to keep consistent in YAML:
 
 * ``mihomo_server_config`` - the full server configuration: per-protocol
   ``listeners`` entries where the user shape differs (shadowsocks is
-  single-user, trojan/vless take a list, hysteria2/tuic/anytls take a
+  single-user, proxy/trojan/vless take a list, hysteria2/tuic/anytls take a
   username/uuid -> password mapping) and TLS fields are flat.
 * ``mihomo_server_client_proxies`` - the clash-format client nodes, named
   ``<client_node_prefix>-<REGION>-<host>[-<user>]-<proto>`` (the default
@@ -23,6 +23,14 @@ keypair instead of a certificate, and AnyTLS with ``security_mode: jls``,
 which uses the JLS outer TLS layer and falls back to a real destination.
 ``mihomo_server_config`` validates that every certificate-using listener has
 both paths set and that JLS has a complete, mutually consistent configuration.
+
+The generic proxy listener is a chain landing candidate.  It is opt-in,
+takes a users list, and can be wrapped in TLS with the same certificate/key
+pair as the other listeners.  ``proxy_type`` selects HTTP, SOCKS5 or mixed on
+one port; SOCKS5/mixed support UDP but the role keeps them TCP-only unless
+``proxy_udp`` is enabled.  The generated client nodes are chain-only by
+convention, so ``mihomo_client`` requires a ``dialer-proxy`` for them and a
+plain proxy listener is never exposed directly through the airport.
 """
 
 from __future__ import annotations
@@ -88,10 +96,11 @@ _raw:
 # Fixed listener order and the per-protocol facts the generation branches on.
 # The fallback defaults below mirror roles/mihomo_server/defaults/main.yml;
 # the role passes its full spec, so they only cover direct filter calls.
-PROTOCOLS = ("shadowsocks", "trojan", "hysteria2", "vless", "tuic", "anytls")
-TLS_PROTOCOLS = ("trojan", "hysteria2", "vless", "tuic", "anytls")
-PASSWORD_PROTOCOLS = ("trojan", "hysteria2", "tuic", "anytls")
+PROTOCOLS = ("shadowsocks", "trojan", "hysteria2", "vless", "tuic", "anytls", "proxy")
+TLS_PROTOCOLS = ("trojan", "hysteria2", "vless", "tuic", "anytls", "proxy")
+PASSWORD_PROTOCOLS = ("trojan", "hysteria2", "tuic", "anytls", "proxy")
 UUID_PROTOCOLS = ("vless", "tuic")
+PROXY_TYPES = ("http", "socks", "mixed")
 LISTENER_TAGS = {
     "shadowsocks": "ss-in",
     "trojan": "trojan-in",
@@ -99,6 +108,7 @@ LISTENER_TAGS = {
     "vless": "vless-in",
     "tuic": "tuic-in",
     "anytls": "anytls-in",
+    "proxy": "proxy-in",
 }
 CLIENT_PROTO_TAGS = {
     "trojan": "trojan",
@@ -106,6 +116,7 @@ CLIENT_PROTO_TAGS = {
     "vless": "vless",
     "tuic": "tuic",
     "anytls": "anytls",
+    "proxy": "proxy",
 }
 ANYTLS_SECURITY_MODES = ("certificate", "jls")
 
@@ -200,13 +211,23 @@ def _anytls_security_mode(config: dict[str, Any]) -> str:
     return mode
 
 
+def _proxy_type(config: dict[str, Any]) -> str:
+    proxy_type = str(config["proxy_type"]).strip().lower()
+    if proxy_type not in PROXY_TYPES:
+        _fail(f"proxy_type must be one of {', '.join(PROXY_TYPES)}, got {proxy_type!r}")
+    return proxy_type
+
+
 def _validate_tls(config: dict[str, Any], enabled: list[str]) -> None:
     reality = _truthy(config["vless_reality_enabled"])
     anytls_jls = "anytls" in enabled and _anytls_security_mode(config) == "jls"
     needs_tls = [
         name
         for name in enabled
-        if name in TLS_PROTOCOLS and not (name == "vless" and reality) and not (name == "anytls" and anytls_jls)
+        if name in TLS_PROTOCOLS
+        and not (name == "vless" and reality)
+        and not (name == "anytls" and anytls_jls)
+        and not (name == "proxy" and not _truthy(config["proxy_tls"]))
     ]
     if not needs_tls:
         return
@@ -573,6 +594,21 @@ def _build_listeners(config: dict[str, Any]) -> list[dict[str, Any]]:
             listener["padding-scheme"] = padding_scheme
         listeners.append(listener)
 
+    if "proxy" in enabled:
+        proxy_type = _proxy_type(config)
+        listener = {
+            "name": LISTENER_TAGS["proxy"],
+            "type": proxy_type,
+            "listen": config["listen"],
+            "port": config["proxy_port"],
+            "users": [{"username": user["name"], "password": user["password"]} for user in _users(config, "proxy")],
+        }
+        if proxy_type in ("socks", "mixed"):
+            listener["udp"] = _truthy(config["proxy_udp"])
+        if _truthy(config["proxy_tls"]):
+            listener.update(_tls_fields(config))
+        listeners.append(listener)
+
     extra = config["extra_listeners"]
     if not isinstance(extra, list):
         _fail("extra_listeners must be a list of listener mappings")
@@ -607,9 +643,16 @@ def mihomo_server_config(config: dict[str, Any] | None = None) -> dict[str, Any]
 
             Users use one uniform input shape for every protocol:
             ``[{name, password, uuid?}]`` - ``password`` is required for
-            trojan/hysteria2/tuic/anytls, ``uuid`` for vless/tuic.  The
+            trojan/hysteria2/tuic/anytls/proxy, ``uuid`` for vless/tuic.  The
             output maps them to the per-protocol listener shape (shadowsocks
             itself is single-user and uses ``shadowsocks_password``).
+
+            The generic proxy listener is opt-in.  ``proxy_type`` selects
+            ``http``, ``socks`` or ``mixed``; ``proxy_tls`` adds the flat
+            certificate/private-key fields.  SOCKS/mixed follow
+            ``proxy_udp`` (default false, TCP-only) because a chain landing
+            should not depend on the airport carrying UDP; HTTP has no UDP
+            option.
 
     Returns:
         The server configuration mapping (``log-level``, ``listeners``,
@@ -660,6 +703,12 @@ def mihomo_server_config(config: dict[str, Any] | None = None) -> dict[str, Any]
         anytls_jls_users=[],
         anytls_jls_rate_limit=0,
         anytls_padding_scheme="",
+        enable_proxy=False,
+        proxy_type="socks",
+        proxy_port=9448,
+        proxy_udp=False,
+        proxy_users=[],
+        proxy_tls=True,
         tls_certificate_path="",
         tls_key_path="",
         external_controller="",
@@ -722,6 +771,14 @@ def mihomo_server_client_proxies(
     ``jls-opts`` credentials are the separate JLS user, matched to the AnyTLS
     user by name.
 
+    The generic proxy listener emits the client node for its
+    ``proxy_type``: one HTTP node for ``http``, one SOCKS5 node for ``socks``,
+    and both for ``mixed``.  The HTTP node has no UDP; the SOCKS5 node carries
+    ``udp`` from ``proxy_udp`` (default false).  With ``proxy_tls`` they carry
+    ``tls: true``, the server hostname as ``sni`` and
+    ``skip-cert-verify: false``; the client role then forces a
+    ``dialer-proxy`` on them so they are never selected directly.
+
     Args:
         config: the server mapping (as for ``mihomo_server_config``) plus
             ``hostname``, ``region`` and ``client_node_prefix``.  With
@@ -780,6 +837,12 @@ def mihomo_server_client_proxies(
         anytls_idle_session_check_interval=30,
         anytls_idle_session_timeout=30,
         anytls_min_idle_session=0,
+        enable_proxy=False,
+        proxy_type="socks",
+        proxy_port=9448,
+        proxy_udp=False,
+        proxy_users=[],
+        proxy_tls=True,
         alpn=["h3"],
     )
 
@@ -951,6 +1014,31 @@ def mihomo_server_client_proxies(
                     "password": jls_credentials[user["name"]],
                 }
             proxies.append(proxy)
+
+    if _truthy(c["enable_proxy"]):
+        proxy_type = _proxy_type(c)
+        proxy_tls = _truthy(c["proxy_tls"])
+        proxy_udp = _truthy(c["proxy_udp"])
+        client_types = ["http"] if proxy_type == "http" else ["socks5"]
+        if proxy_type == "mixed":
+            client_types = ["http", "socks5"]
+        for user in _users(c, "proxy"):
+            for node_type in client_types:
+                proxy: dict[str, Any] = {
+                    "name": f"{prefix}-{user['name']}-{node_type}",
+                    "type": node_type,
+                    "server": hostname,
+                    "port": c["proxy_port"],
+                    "username": user["name"],
+                    "password": user["password"],
+                }
+                if node_type == "socks5":
+                    proxy["udp"] = proxy_udp
+                if proxy_tls:
+                    proxy["tls"] = True
+                    proxy["sni"] = hostname
+                    proxy["skip-cert-verify"] = False
+                proxies.append(proxy)
 
     return {"proxies": proxies}
 

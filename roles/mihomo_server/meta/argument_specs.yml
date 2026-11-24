@@ -310,6 +310,44 @@ argument_specs:
         type: int
         default: 0
         required: false
+      mihomo_server_proxy_enabled:
+        description: Enable the generic proxy listener. Generated client nodes are chain-only and require a
+          dialer-proxy in mihomo_client.
+        type: bool
+        default: false
+        required: false
+      mihomo_server_proxy_type:
+        description: Proxy listener protocol. socks exposes only SOCKS5 (the smallest surface), http only HTTP, and
+          mixed serves both on the same port.
+        type: str
+        choices:
+          - http
+          - socks
+          - mixed
+        default: socks
+        required: false
+      mihomo_server_proxy_port:
+        description: Generic proxy listener port.
+        type: int
+        default: 9448
+        required: false
+      mihomo_server_proxy_udp:
+        description: Listen on UDP for socks/mixed listeners. mihomo supports it, but the default keeps the chain
+          landing TCP-only so it does not depend on the airport carrying UDP. Ignored for http.
+        type: bool
+        default: false
+        required: false
+      mihomo_server_proxy_users:
+        description: Proxy listener users as name/password mappings. Generated when empty.
+        type: list
+        default: []
+        required: false
+        no_log: true
+      mihomo_server_proxy_tls:
+        description: Wrap the proxy listener in TLS using the shared certificate/key pair.
+        type: bool
+        default: true
+        required: false
       mihomo_server_extra_listeners:
         description: Raw extra listeners appended after the generated ones. Each entry needs name and type.
         type: list

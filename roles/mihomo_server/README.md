@@ -11,7 +11,8 @@ server and produces the client artifacts consumed by
 `ak1ra_lab.network.mihomo_client`:
 
 - inbound listeners (`listeners:` schema) for shadowsocks, trojan,
-  hysteria2, vless, tuic and anytls, plus a raw extra-listeners escape hatch;
+  hysteria2, vless, tuic, anytls and an optional generic HTTP/SOCKS/mixed
+  listener, plus a raw extra-listeners escape hatch;
 - auto-generated credentials (user pool, cipher-aware base64 secrets, RFC
   4122 UUIDs) persisted to `inventory/host_vars/<host>/mihomo_server.yml`
   (mode 0600), where Ansible auto-loads them on later runs when the path is
@@ -31,9 +32,10 @@ mihomo schema facts the role is built on:
 
 - the shadowsocks listener is **single-user** (one cipher + password, no
   `users` field), so there is no per-user shadowsocks option;
-- trojan takes a `users` list, hysteria2/tuic/anytls a name/uuid -> password
-  mapping - the role declares users in one uniform shape
-  (`{name, password, uuid?}`) and the filter plugin maps them;
+- trojan and the generic proxy listener take a `users` list,
+  hysteria2/tuic/anytls a name/uuid -> password mapping - the role declares
+  users in one uniform shape (`{name, password, uuid?}`) and the filter plugin
+  maps them;
 - TLS is flat `certificate` / `private-key` paths on the certificate-using
   listeners; vless with REALITY uses `reality-config` instead, and anytls
   with JLS uses `jls-config`.  mihomo has **no built-in ACME**: certificates
@@ -50,8 +52,9 @@ enabled listener ports yourself.
 - A systemd-based Linux VPS (the binary is deployed as a static `.gz` archive
   by `ak1ra_lab.network.mihomo_install`).
 - A TLS certificate/key pair for every certificate-using protocol
-  (trojan/hysteria2/tuic/anytls, and vless when REALITY is disabled) - see
-  [TLS material](#tls-material).  The role can copy an external source pair
+  (trojan/hysteria2/tuic/anytls, the proxy listener with TLS, and vless when
+  REALITY is disabled) - see [TLS material](#tls-material).  The role can
+  copy an external source pair
   into a service-readable location, which is useful when the source lives in
   a root-only directory.  The default vless REALITY listener does not need
   its own certificate, and AnyTLS in JLS mode replaces its certificate with
@@ -101,11 +104,43 @@ The defaults enable four complementary listeners:
 - `anytls` - TLS/TCP fallback designed to reduce the TLS-in-TLS packet
   length and timing fingerprint.
 
-`trojan` and `tuic` are opt-in.  All six protocol switches remain
-available; the default profile is a recommendation, not a restriction.
-Ports are role defaults, not protocol conventions: the `9442-9447` block
-avoids the historical shadowsocks `8388` / alt-HTTPS `8443` values and keeps
-the listeners easy to enumerate.
+`trojan`, `tuic` and the generic proxy listener are opt-in.  All protocol
+switches remain available; the default profile is a recommendation, not a
+restriction.  Ports are role defaults, not protocol conventions: the
+`9442-9448` block avoids the historical shadowsocks `8388` / alt-HTTPS `8443`
+values and keeps the listeners easy to enumerate.
+
+### Generic HTTP/SOCKS landing
+
+`mihomo_server_proxy_enabled` adds one generic listener on
+`mihomo_server_proxy_port`.  `mihomo_server_proxy_type` selects the exposed
+protocol:
+
+- `socks` (default) - only SOCKS5, the smallest surface for a chain landing;
+- `http` - only HTTP proxy;
+- `mixed` - HTTP and SOCKS5 on the same port.
+
+The listener takes a `users` list and defaults to TLS
+(`mihomo_server_proxy_tls`), reusing the shared certificate/key pair.  Keep
+TLS enabled when the listener is reached through an airport: a plain proxy
+exposes its credentials and the final destinations to the relay.
+
+mihomo supports UDP on `socks` and `mixed` listeners.  The role keeps them
+TCP-only by default (`mihomo_server_proxy_udp: false`) so a chain does not
+depend on the airport carrying UDP.  Enable it only when every hop, including
+the airport, supports UDP; the client side needs
+`mihomo_client_selfhost_chain_udp: true` as well.  `http` has no UDP option
+and ignores the setting.
+
+The role emits the matching client node(s) per user:
+
+- `socks` -> `selfhost-<REGION>-<host>-<user>-socks5`;
+- `http` -> `selfhost-<REGION>-<host>-<user>-http`;
+- `mixed` -> both, on the same port and with the same credentials.
+
+They are chain-only by convention: `mihomo_client` validates them and refuses
+to write a profile without a `dialer-proxy`; do not import the server artifact
+into a client that does not enforce the chain.
 
 ## Naming contract for the generated nodes
 
@@ -114,7 +149,8 @@ the listeners easy to enumerate.
 ```
 
 e.g. `selfhost-US-node01-ss` (shadowsocks is single-user, so no
-user segment) and `selfhost-US-node01-alice-trojan`.  The prefix
+user segment), `selfhost-US-node01-alice-trojan` and
+`selfhost-US-node01-alice-socks5`.  The prefix
 (`mihomo_server_client_node_prefix`, default `selfhost`) plus the region
 token are what make the node appear in the client's region groups; the
 client's optional selfhost-tier profile additionally uses the prefix for
