@@ -29,6 +29,7 @@ The spec for ``mihomo_selfhost_proxies`` is ``proxies`` plus the
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass
 from typing import Any, NoReturn
 
 from ansible.errors import AnsibleFilterError
@@ -59,7 +60,9 @@ options:
         optional C(provider_root), optional C(selfhost_provider), and
         optional C(include_selfhost) (default true).
       - For C(mihomo_selfhost_proxies), the mapping contains C(proxies),
-        C(selfhost_pattern), and optional C(regions).
+        C(selfhost_pattern), optional C(regions), and optional C(chain)
+        (C(enabled), C(protocols), C(suffix), C(dialers), C(default_dialer),
+        and C(udp)).
     type: dict
     required: true
 author:
@@ -108,6 +111,16 @@ CHAIN_ONLY_PROTOCOLS = ("http", "socks5")
 UDP_SWITCH_PROTOCOLS = ("ss", "ssr", "vmess", "vless", "trojan", "socks5")
 
 
+@dataclass(frozen=True)
+class _ChainSettings:
+    enabled: bool
+    protocols: frozenset[str]
+    suffix: str
+    dialers: dict[str, str]
+    default_dialer: str
+    udp: bool
+
+
 def _fail(message: str) -> NoReturn:
     raise AnsibleFilterError(f"mihomo_providers: {message}")
 
@@ -148,10 +161,19 @@ def _compile_pattern(value: Any, key: str) -> re.Pattern[str] | None:
         _fail(f"{key} regex failed validation: {exc}")
 
 
+def _non_empty_option(config: dict[str, Any], key: str, default: str) -> str:
+    raw = config.get(key, default)
+    if raw is None:
+        return default
+    if not isinstance(raw, str) or not raw.strip():
+        _fail(f"{key} must be a non-empty string")
+    return raw.strip()
+
+
 def _chain_settings(
     raw: Any,
     selfhost_pattern: re.Pattern[str] | None,
-) -> dict[str, Any]:
+) -> _ChainSettings:
     """Validate the optional chain expansion settings.
 
     The defaults keep the feature off and keep HTTP/SOCKS5 chain-only, so an
@@ -200,38 +222,35 @@ def _chain_settings(
             "a dialer must be an airport group, otherwise the chain recurses"
         )
 
-    return {
-        "enabled": _truthy(raw.get("enabled", False)),
-        "protocols": _string_list(
-            raw.get("protocols", ["http", "socks5"]),
-            "chain.protocols",
-        ),
-        "suffix": suffix,
-        "dialers": normalized_dialers,
-        "default_dialer": default_dialer,
-        "udp": _truthy(raw.get("udp", False)),
-    }
+    return _ChainSettings(
+        enabled=_truthy(raw.get("enabled", False)),
+        protocols=frozenset(_string_list(raw.get("protocols", ["http", "socks5"]), "chain.protocols")),
+        suffix=suffix,
+        dialers=normalized_dialers,
+        default_dialer=default_dialer,
+        udp=_truthy(raw.get("udp", False)),
+    )
 
 
-def _dialer_for(name: str, chain: dict[str, Any]) -> str:
+def _dialer_for(name: str, chain: _ChainSettings) -> str:
     """Pick the region dialer for a node name, with the default as fallback."""
     for part in name.split("-"):
         region = part.strip().upper()
-        if region and region in chain["dialers"]:
-            return str(chain["dialers"][region])
-    return str(chain["default_dialer"])
+        if region and region in chain.dialers:
+            return chain.dialers[region]
+    return chain.default_dialer
 
 
 def _chain_proxy(
     proxy: dict[str, Any],
-    chain: dict[str, Any],
+    chain: _ChainSettings,
     selfhost_pattern: re.Pattern[str] | None,
     used_names: set[str],
 ) -> list[dict[str, Any]]:
     """Apply the direct/chain policy to one validated self-hosted node."""
     name = str(proxy["name"])
     node_type = str(proxy.get("type", "")).strip().lower()
-    listed = node_type in chain["protocols"]
+    listed = node_type in chain.protocols
     chain_only = listed and node_type in CHAIN_ONLY_PROTOCOLS
     existing = proxy.get("dialer-proxy")
 
@@ -265,15 +284,15 @@ def _chain_proxy(
         result = dict(proxy)
         result["dialer-proxy"] = dialer
         if node_type in UDP_SWITCH_PROTOCOLS:
-            result["udp"] = bool(chain["udp"])
+            result["udp"] = chain.udp
         return [result]
 
-    if not chain["enabled"]:
+    if not chain.enabled:
         return [proxy]
 
-    if name.endswith(str(chain["suffix"])):
+    if name.endswith(chain.suffix):
         _fail(
-            f"self-hosted node {name!r} already ends with chain.suffix {chain['suffix']!r} "
+            f"self-hosted node {name!r} already ends with chain.suffix {chain.suffix!r} "
             "but has no dialer-proxy; remove the duplicate suffix or set dialer-proxy explicitly"
         )
 
@@ -284,17 +303,18 @@ def _chain_proxy(
             "chain.dialers region and chain.default_dialer is empty"
         )
 
-    clone = dict(proxy)
-    clone["name"] = name + str(chain["suffix"])
-    clone["dialer-proxy"] = dialer
-    if node_type in UDP_SWITCH_PROTOCOLS:
-        clone["udp"] = bool(chain["udp"])
-    if clone["name"] in used_names:
+    clone_name = name + chain.suffix
+    if clone_name in used_names:
         _fail(
-            f"chain clone {clone['name']!r} collides with an existing self-hosted node; "
+            f"chain clone {clone_name!r} collides with an existing self-hosted node; "
             "change chain.suffix or the node name"
         )
-    used_names.add(str(clone["name"]))
+    clone = dict(proxy)
+    clone["name"] = clone_name
+    clone["dialer-proxy"] = dialer
+    if node_type in UDP_SWITCH_PROTOCOLS:
+        clone["udp"] = chain.udp
+    used_names.add(clone_name)
     return [proxy, clone]
 
 
@@ -313,9 +333,9 @@ def mihomo_proxy_providers(config: dict[str, Any] | None = None) -> dict[str, An
     providers = config.get("providers", {})
     if not isinstance(providers, dict):
         _fail("providers must be a mapping of provider name to configuration")
-    root = str(config.get("provider_root", "./providers")).rstrip("/")
-    selfhost_provider = str(config.get("selfhost_provider", "selfhost"))
-    include_selfhost = config.get("include_selfhost", True)
+    root = _non_empty_option(config, "provider_root", "./providers").rstrip("/")
+    selfhost_provider = _non_empty_option(config, "selfhost_provider", "selfhost")
+    include_selfhost = _truthy(config.get("include_selfhost", True))
 
     result: dict[str, Any] = {}
     for name, provider in providers.items():
@@ -366,7 +386,7 @@ def mihomo_selfhost_proxies(config: dict[str, Any] | None = None) -> dict[str, A
     for index, region in enumerate(config.get("regions") or []):
         if not isinstance(region, dict):
             _fail(f"regions[{index}] must be a mapping with emoji/label/regex")
-        if region.get("catch_all"):
+        if _truthy(region.get("catch_all", False)):
             # A catch-all entry (所有节点) matches every node by construction;
             # it must not satisfy the region-token requirement below.
             continue
@@ -379,12 +399,14 @@ def mihomo_selfhost_proxies(config: dict[str, Any] | None = None) -> dict[str, A
     chain = _chain_settings(config.get("chain"), selfhost_pattern)
 
     seen: set[str] = set()
+    normalized_proxies: list[dict[str, Any]] = []
     for index, proxy in enumerate(proxies):
         if not isinstance(proxy, dict):
             _fail(f"proxies[{index}] must be a mapping")
-        name = proxy.get("name")
-        if not isinstance(name, str) or not name:
+        raw_name = proxy.get("name")
+        if not isinstance(raw_name, str) or not raw_name.strip():
             _fail(f"proxies[{index}] requires a non-empty 'name'")
+        name = raw_name.strip()
         if name in seen:
             _fail(f"proxies[{index}] duplicates node name {name!r}")
         seen.add(name)
@@ -396,12 +418,14 @@ def mihomo_selfhost_proxies(config: dict[str, Any] | None = None) -> dict[str, A
             )
         if regions and not any(region.search(name) for region in regions):
             _fail(
-                f"self-hosted node {name!r} matches no region regex; it would be missing from the selfhost-tier *-自建 region groups"
+                f"self-hosted node {name!r} matches no region regex; "
+                "it would be missing from the selfhost-tier *-自建 region groups"
             )
+        normalized_proxies.append(proxy if name == raw_name else {**proxy, "name": name})
 
     used_names = set(seen)
     result: list[dict[str, Any]] = []
-    for proxy in proxies:
+    for proxy in normalized_proxies:
         result.extend(_chain_proxy(proxy, chain, selfhost_pattern, used_names))
     return {"proxies": result}
 

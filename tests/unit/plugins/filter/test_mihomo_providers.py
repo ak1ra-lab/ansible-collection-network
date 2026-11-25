@@ -19,9 +19,18 @@ from typing import Any
 import pytest
 from ansible.errors import AnsibleFilterError
 from ansible_collections.ak1ra_lab.network.plugins.filter.mihomo_providers import (
+    FilterModule,
     mihomo_proxy_providers,
     mihomo_selfhost_proxies,
 )
+
+
+def test_registered_filters() -> None:
+    assert set(FilterModule().filters()) == {
+        "mihomo_proxy_providers",
+        "mihomo_selfhost_proxies",
+    }
+
 
 PATTERN = "selfhost|自建"
 UUID_A = "11111111-1111-1111-1111-111111111111"
@@ -69,6 +78,24 @@ def test_proxy_providers_can_omit_selfhost() -> None:
         }
     )
     assert list(result) == ["airport-a"]
+
+
+def test_proxy_providers_coerces_string_include_selfhost_and_null_options() -> None:
+    result = mihomo_proxy_providers(
+        {
+            "providers": {"airport-a": {"type": "http", "url": "https://sub.example/x"}},
+            "provider_root": None,
+            "selfhost_provider": None,
+            "include_selfhost": "false",
+        }
+    )
+    assert list(result) == ["airport-a"]
+    assert result["airport-a"]["path"] == "./providers/airport-a.yaml"
+
+
+def test_proxy_providers_rejects_empty_selfhost_provider() -> None:
+    with pytest.raises(AnsibleFilterError, match="selfhost_provider"):
+        mihomo_proxy_providers({"providers": {}, "selfhost_provider": "   "})
 
 
 def test_proxy_providers_must_be_mappings() -> None:
@@ -119,6 +146,28 @@ def test_selfhost_duplicate_name_fails() -> None:
 def test_selfhost_node_without_name_fails() -> None:
     with pytest.raises(AnsibleFilterError, match="non-empty 'name'"):
         validate([{"type": "ss"}])
+    with pytest.raises(AnsibleFilterError, match="non-empty 'name'"):
+        validate([{"name": "   ", "type": "ss"}])
+
+
+def test_selfhost_node_name_whitespace_is_normalized() -> None:
+    result = validate([{"name": " selfhost-US-node01-ss ", "type": "ss"}])
+    assert result == {"proxies": [{"name": "selfhost-US-node01-ss", "type": "ss"}]}
+    with pytest.raises(AnsibleFilterError, match="duplicates"):
+        validate(
+            [
+                {"name": "selfhost-US-node01-ss", "type": "ss"},
+                {"name": " selfhost-US-node01-ss ", "type": "ss"},
+            ]
+        )
+
+
+def test_selfhost_region_catch_all_accepts_string_boolean() -> None:
+    regions = [{"emoji": "🚀", "label": "所有节点", "regex": ".+", "catch_all": "false"}]
+    nodes = [{"name": "selfhost-node01-ss", "type": "ss"}]
+    assert mihomo_selfhost_proxies({"proxies": nodes, "selfhost_pattern": PATTERN, "regions": regions}) == {
+        "proxies": nodes
+    }
 
 
 def test_selfhost_nodes_may_be_empty() -> None:
