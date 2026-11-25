@@ -77,9 +77,16 @@ mihomo_server_hysteria2_users: []
 # these caps are inert - set them only when clients opt into Brutal.
 mihomo_server_hysteria2_up_mbps: 0
 mihomo_server_hysteria2_down_mbps: 0
+# salamander obfs makes the listener incompatible with standard QUIC, so it
+# cannot also masquerade as HTTP/3; enabling both is rejected by validation.
 mihomo_server_hysteria2_obfs_enabled: false
 mihomo_server_hysteria2_obfs_password: ""
 mihomo_server_hysteria2_masquerade_enabled: true
+# Masquerade is an HTTP/3 reverse proxy or static file server for
+# unauthenticated probes (not a borrowed TLS handshake like the REALITY/JLS
+# dest).  The default is a neutral placeholder; prefer a page you control or
+# file:///var/www.  The target must be reachable from the VPS and should not
+# redirect.
 mihomo_server_hysteria2_masquerade_url: "https://www.bing.com"
 
 mihomo_server_enable_vless: true

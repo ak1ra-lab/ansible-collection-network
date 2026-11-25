@@ -131,6 +131,22 @@
       must be strings
     quiet: true
 
+- name: "validate the mihomo_server hysteria2 obfs/masquerade combination (mihomo_server_state: present)"
+  when:
+    - mihomo_server_state == 'present'
+    - mihomo_server_enable_hysteria2 | ansible.builtin.bool
+    - mihomo_server_hysteria2_obfs_enabled | ansible.builtin.bool
+  ansible.builtin.assert:
+    that:
+      - not (mihomo_server_hysteria2_masquerade_enabled | ansible.builtin.bool)
+    fail_msg: |
+      mihomo_server_hysteria2_obfs_enabled and
+      mihomo_server_hysteria2_masquerade_enabled are mutually exclusive in
+      practice: salamander obfuscation makes the listener incompatible with
+      standard QUIC, so HTTP/3 masquerade cannot be reached.  Set
+      mihomo_server_hysteria2_masquerade_enabled: false when enabling obfs.
+    quiet: true
+
 - name: "validate the mihomo_server shadowsocks listener (mihomo_server_state: present)"
   when:
     - mihomo_server_state == 'present'

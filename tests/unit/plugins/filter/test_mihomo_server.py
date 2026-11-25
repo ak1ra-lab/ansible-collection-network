@@ -355,17 +355,35 @@ def test_vless_reality_validates_the_short_id(short_id: str) -> None:
         mihomo_server_config(reality_protocols(vless_reality_short_id=short_id))
 
 
-def test_hysteria2_obfs_and_masquerade() -> None:
+def test_hysteria2_obfs_without_masquerade() -> None:
     config = mihomo_server_config(
         all_protocols(
             hysteria2_obfs_enabled=True,
             hysteria2_obfs_password="obfs-pw",
+            hysteria2_masquerade_enabled=False,
         )
     )
     hy2 = next(listener for listener in config["listeners"] if listener["name"] == "hysteria2-in")
     assert hy2["obfs"] == "salamander"
     assert hy2["obfs-password"] == "obfs-pw"
+    assert "masquerade" not in hy2
+
+
+def test_hysteria2_masquerade_default() -> None:
+    config = mihomo_server_config(all_protocols())
+    hy2 = next(listener for listener in config["listeners"] if listener["name"] == "hysteria2-in")
     assert hy2["masquerade"] == "https://www.bing.com"
+
+
+def test_hysteria2_obfs_and_masquerade_are_mutually_exclusive() -> None:
+    with pytest.raises(AnsibleFilterError, match="masquerade"):
+        mihomo_server_config(
+            all_protocols(
+                hysteria2_obfs_enabled=True,
+                hysteria2_obfs_password="obfs-pw",
+                hysteria2_masquerade_enabled=True,
+            )
+        )
 
 
 def test_hysteria2_server_bandwidth_is_optional() -> None:

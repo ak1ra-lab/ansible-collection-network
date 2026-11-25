@@ -142,6 +142,32 @@ They are chain-only by convention: `mihomo_client` validates them and refuses
 to write a profile without a `dialer-proxy`; do not import the server artifact
 into a client that does not enforce the chain.
 
+## Obfuscation and masquerade
+
+`salamander` obfuscation and HTTP/3 masquerade are mutually exclusive in
+practice: obfuscation makes the listener incompatible with standard QUIC, so
+unauthenticated HTTP/3 probes can no longer reach the masquerade content.
+The role rejects enabling both.  If you enable
+`mihomo_server_hysteria2_obfs_enabled`, also set
+`mihomo_server_hysteria2_masquerade_enabled: false`.
+
+`mihomo_server_hysteria2_masquerade_url` is an application-layer target: the
+Hysteria2 listener terminates QUIC/TLS with the role's certificate and serves
+a static file (`file:///...`) or reverse-proxies an HTTP(S) URL.  It only
+needs to be reachable from the VPS and should not redirect.  The default
+`https://www.bing.com` is a neutral placeholder; prefer a page you control or
+`file:///var/www` in production.
+
+This is different from the REALITY/JLS targets:
+
+- `mihomo_server_vless_reality_dest` and
+  `mihomo_server_anytls_jls_dest` are TLS-layer fallback targets.  Their
+  certificates and handshakes are borrowed for unauthenticated probes; they
+  must support TLS 1.3/HTTP2 (REALITY) and match the configured SNI.
+- `mihomo_server_hysteria2_masquerade_url` is not a handshake target.  The
+  Hysteria2 listener uses its own certificate and only proxies/serves HTTP
+  content for unauthenticated HTTP/3 requests.
+
 ## Naming contract for the generated nodes
 
 ```

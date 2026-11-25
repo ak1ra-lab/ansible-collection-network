@@ -233,6 +233,14 @@ def _int_at_least(config: dict[str, Any], key: str, minimum: int) -> int:
     return value
 
 
+def _validate_hysteria2_obfs_masquerade(config: dict[str, Any]) -> None:
+    if _truthy(config["hysteria2_obfs_enabled"]) and _truthy(config["hysteria2_masquerade_enabled"]):
+        _fail(
+            "hysteria2_obfs_enabled and hysteria2_masquerade_enabled cannot both be enabled: "
+            "salamander obfuscation breaks standard QUIC, so HTTP/3 masquerade is unreachable"
+        )
+
+
 def _split_host_port(value: str, key: str) -> tuple[str, int]:
     host, separator, port_text = value.rpartition(":")
     if not separator or not port_text.isdigit():
@@ -667,6 +675,8 @@ def _build_listeners(
     config: dict[str, Any], enabled: list[str], anytls_mode: str, alpn: list[str]
 ) -> list[dict[str, Any]]:
     _validate_ports_unique(config, enabled)
+    if "hysteria2" in enabled:
+        _validate_hysteria2_obfs_masquerade(config)
 
     builders = {
         "shadowsocks": lambda: _shadowsocks_listener(config),
@@ -707,6 +717,10 @@ def mihomo_server_config(config: dict[str, Any] | None = None) -> dict[str, Any]
 
             ``anytls_padding_scheme`` is validated even though mihomo also
             validates it at listener startup; ``mihomo -t`` does not.
+
+            ``hysteria2_obfs_enabled`` and ``hysteria2_masquerade_enabled``
+            are mutually exclusive: salamander obfuscation breaks standard
+            QUIC, so the HTTP/3 masquerade cannot be reached.
 
             Users use one uniform input shape for every protocol:
             ``[{name, password, uuid?}]`` - ``password`` is required for

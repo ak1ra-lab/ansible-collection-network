@@ -113,7 +113,10 @@ argument_specs:
         default: 0
         required: false
       mihomo_server_hysteria2_obfs_enabled:
-        description: Enable salamander obfuscation for hysteria2.
+        description: >-
+          Enable salamander obfuscation for hysteria2.  This makes the
+          listener incompatible with standard QUIC and therefore with HTTP/3
+          masquerade; enable it only with masquerade disabled.
         type: bool
         default: false
         required: false
@@ -124,12 +127,18 @@ argument_specs:
         required: false
         no_log: true
       mihomo_server_hysteria2_masquerade_enabled:
-        description: Enable HTTP/3 masquerade for hysteria2.
+        description: >-
+          Enable HTTP/3 masquerade for hysteria2.  It cannot work together
+          with salamander obfuscation.
         type: bool
         default: true
         required: false
       mihomo_server_hysteria2_masquerade_url:
-        description: HTTP/3 masquerade URL.
+        description: >-
+          HTTP/3 masquerade URL or file path.  The default is a neutral
+          placeholder; prefer a page you control or file:///var/www.  This is
+          an application-layer reverse proxy/static server, not a borrowed
+          TLS handshake target like the REALITY/JLS dest.
         type: str
         default: https://www.bing.com
         required: false

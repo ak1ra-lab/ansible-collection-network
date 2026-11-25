@@ -1,0 +1,6 @@
+---
+minor_changes:
+  - The ``mihomo_server`` role rejects enabling Hysteria2 salamander
+    obfuscation together with HTTP/3 masquerade.  Obfuscation makes the
+    listener incompatible with standard QUIC, so the masquerade content
+    cannot be reached.
