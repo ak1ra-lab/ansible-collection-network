@@ -39,7 +39,6 @@
 #             `absent_release_mode` keeps the host reachable through the
 #             freed physical interface (see below).
 systemd_bridge_state: present
-systemd_bridge_state_available: [present, absent]
 
 # Host-level Linux bridges, each optionally enslaving one dedicated physical
 # interface.
@@ -47,9 +46,9 @@ systemd_bridge_state_available: [present, absent]
 #            ageing_time?, multicast_snooping?, vlan_filtering?,
 #            absent_release_mode?}, e.g.
 #   - {name: br_wan, interface: enp36s0}
-#   - {name: br_private, address: 10.200.0.1/24}
+#   - {name: br_private, address: 198.51.100.1/24}
 #   - {name: br_mgmt, interface: enp36s1, address: 192.0.2.10/24,
-#      gateway: 192.0.2.1, dns: [223.5.5.5]}
+#      gateway: 192.0.2.1, dns: [192.0.2.53]}
 # name:          bridge device name (must be a valid interface name, <= 15 chars)
 # interface:     OPTIONAL physical interface enslaved into the bridge.  When
 #                set it must be dedicated to this bridge: not configured by
@@ -100,13 +99,3 @@ systemd_bridge_bridges: []
 # match an interface or bridge this role is about to manage.  Set false to
 # downgrade the check to a warning.
 systemd_bridge_conflict_check: true
-
-# Internal: derived values (do not modify manually)
-_systemd_bridge_network_dir: /etc/systemd/network
-_systemd_bridge_nm_conf_dir: /etc/NetworkManager/conf.d
-
-# Marker embedded in every file this role renders (first comment line).  The
-# networkd conflict preflight greps for it to tell role-owned files apart
-# from hand-written or third-party configuration that happens to use the same
-# device-based file names.
-_systemd_bridge_file_marker: ak1ra_lab.network.systemd_bridge

@@ -1,12 +1,17 @@
 ---
 # handlers file for ak1ra_lab.network.systemd_bridge
+#
+# NetworkManager is reloaded BEFORE systemd-networkd restarts so newly declared
+# unmanaged interfaces are released by NetworkManager before networkd enslaves
+# them.
 
-- name: restart systemd-networkd.service
-  ansible.builtin.systemd_service:
-    name: systemd-networkd.service
-    state: restarted
-
-- name: reload NetworkManager
+- name: systemd_bridge reload NetworkManager
+  when: _systemd_bridge_nm_active | default(false) | ansible.builtin.bool
   ansible.builtin.systemd_service:
     name: NetworkManager
     state: reloaded
+
+- name: systemd_bridge restart systemd-networkd.service
+  ansible.builtin.systemd_service:
+    name: systemd-networkd.service
+    state: restarted

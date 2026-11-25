@@ -15,13 +15,13 @@
 - name: probe networkd configuration directories
   ansible.builtin.stat:
     path: "{{ network_dir }}"
+  register: _systemd_bridge_networkd_dirs
   loop:
     - "{{ _systemd_bridge_network_dir }}"
     - /run/systemd/network
     - /usr/lib/systemd/network
   loop_control:
     loop_var: network_dir
-  register: _systemd_bridge_networkd_dirs
 
 - name: derive directory stat results
   ansible.builtin.set_fact:
@@ -37,10 +37,10 @@
          | selectattr('isdir', 'equalto', true)
          | map(attribute='path') | list }}
     _systemd_bridge_devices: >-
-      {{ (systemd_bridge_bridges | map(attribute='name')
-          + systemd_bridge_bridges | selectattr('interface', 'defined')
-            | map(attribute='interface'))
-         | list | ansible.builtin.unique }}
+      {{ ((systemd_bridge_bridges | map(attribute='name') | list)
+          + (systemd_bridge_bridges | selectattr('interface', 'defined')
+             | map(attribute='interface') | list))
+         | ansible.builtin.unique | list }}
 
 - name: find networkd configuration files with Name= matches
   when: _systemd_bridge_networkd_scan_dirs | length > 0
@@ -48,16 +48,16 @@
     paths: "{{ _systemd_bridge_networkd_scan_dirs }}"
     patterns: ["*.network", "*.netdev"]
     file_type: file
-    contains: "^Name="
+    contains: "^\\s*Name\\s*="
   register: _systemd_bridge_networkd_files
 
 - name: read the candidate files
   ansible.builtin.slurp:
     src: "{{ networkd_file }}"
+  register: _systemd_bridge_networkd_contents
   loop: "{{ _systemd_bridge_networkd_files.files | default([]) | map(attribute='path') | list }}"
   loop_control:
     loop_var: networkd_file
-  register: _systemd_bridge_networkd_contents
 
 - name: determine foreign networkd files claiming the managed devices
   ansible.builtin.set_fact:
@@ -70,12 +70,11 @@
          | ak1ra_lab.network.networkd_conflicts(_systemd_bridge_file_marker, _systemd_bridge_devices) }}
 
 - name: fail on conflicting networkd configuration (systemd_bridge_conflict_check)
-  when: >-
-    systemd_bridge_conflict_check | ansible.builtin.bool
-    and _systemd_bridge_conflict_files_other | length > 0
-  ansible.builtin.assert:
-    that: false
-    fail_msg: >-
+  when:
+    - systemd_bridge_conflict_check | ansible.builtin.bool
+    - _systemd_bridge_conflict_files_other | length > 0
+  ansible.builtin.fail:
+    msg: >-
       other systemd-networkd configuration already claims an interface or
       bridge this role is about to manage:
       {{ _systemd_bridge_conflict_files_other }}.  A device is configured by
@@ -83,12 +82,11 @@
       do not also claim the dedicated interfaces (remove or rename the
       conflicting files, or set systemd_bridge_conflict_check: false to only
       warn).
-    quiet: false
 
 - name: warn about conflicting networkd configuration (check disabled)
-  when: >-
-    not (systemd_bridge_conflict_check | ansible.builtin.bool)
-    and _systemd_bridge_conflict_files_other | length > 0
+  when:
+    - not (systemd_bridge_conflict_check | ansible.builtin.bool)
+    - _systemd_bridge_conflict_files_other | length > 0
   ansible.builtin.debug:
     msg: >-
       other systemd-networkd configuration claims an interface or bridge

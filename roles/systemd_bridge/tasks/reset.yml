@@ -21,6 +21,9 @@
   ansible.builtin.include_tasks: nm_probe.yml
 
 - name: remove NetworkManager unmanaged-devices drop-ins
+  when:
+    - bridge.interface is defined
+    - _systemd_bridge_nm_installed | ansible.builtin.bool
   ansible.builtin.file:
     path: "{{ _systemd_bridge_nm_conf_dir }}/10-{{ bridge.name }}.conf"
     state: absent
@@ -29,10 +32,7 @@
     loop_var: bridge
     label: "{{ bridge.name }}"
   notify:
-    - reload NetworkManager
-  when: >-
-    bridge.interface is defined
-    and _systemd_bridge_nm_installed | ansible.builtin.bool
+    - systemd_bridge reload NetworkManager
 
 - name: remove bridge netdev files
   ansible.builtin.file:
@@ -43,7 +43,7 @@
     loop_var: bridge
     label: "{{ bridge.name }}"
   notify:
-    - restart systemd-networkd.service
+    - systemd_bridge restart systemd-networkd.service
 
 - name: remove bridge configuration files
   ansible.builtin.file:
@@ -54,9 +54,14 @@
     loop_var: bridge
     label: "{{ bridge.name }}"
   notify:
-    - restart systemd-networkd.service
+    - systemd_bridge restart systemd-networkd.service
 
+# Only remove 15-<interface>.network when no release mode replaces it in place,
+# keeping repeated state: absent runs idempotent.
 - name: remove physical interface enslave files
+  when:
+    - bridge.interface is defined
+    - bridge.absent_release_mode | default('none') == 'none'
   ansible.builtin.file:
     path: "{{ _systemd_bridge_network_dir }}/15-{{ bridge.interface }}.network"
     state: absent
@@ -65,25 +70,29 @@
     loop_var: bridge
     label: "{{ bridge.interface | default('<no interface>') }}"
   notify:
-    - restart systemd-networkd.service
-  when: bridge.interface is defined
+    - systemd_bridge restart systemd-networkd.service
 
 - name: write release network files (keep the freed interface reachable)
+  when:
+    - bridge.interface is defined
+    - bridge.absent_release_mode | default('none') in ['static', 'dhcp']
   ansible.builtin.template:
     src: etc/systemd/network/ansible-bridge-release.network.j2
     dest: "{{ _systemd_bridge_network_dir }}/15-{{ bridge.interface }}.network"
+    owner: root
+    group: root
     mode: "0644"
   loop: "{{ systemd_bridge_bridges }}"
   loop_control:
     loop_var: bridge
     label: "{{ bridge.interface | default('<no interface>') }}"
   notify:
-    - restart systemd-networkd.service
-  when: >-
-    bridge.interface is defined
-    and bridge.absent_release_mode | default('none') in ['static', 'dhcp']
+    - systemd_bridge restart systemd-networkd.service
 
 - name: warn about bridges with a host address being removed without release mode
+  when:
+    - bridge.address is defined
+    - not (bridge.absent_release_mode | default('none') in ['static', 'dhcp'])
   ansible.builtin.debug:
     msg: >-
       bridge {{ bridge.name }} carries the host address {{ bridge.address }}
@@ -96,18 +105,20 @@
   loop_control:
     loop_var: bridge
     label: "{{ bridge.name }}"
-  when: >-
-    bridge.address is defined
-    and not (bridge.absent_release_mode | default('none') in ['static', 'dhcp'])
 
 - name: apply file removals (networkd drops the bridges, NetworkManager reloads)
   ansible.builtin.meta: flush_handlers
 
+# systemd-networkd does not delete already-created bridge netdevs when their
+# .netdev files are removed; removes: makes ip link del idempotent and check-mode safe.
 - name: remove leftover bridges (fallback if systemd-networkd left them behind)
   ansible.builtin.command:
-    cmd: /usr/bin/ip link del {{ bridge.name }}
-  changed_when: false
-  failed_when: false
+    argv:
+      - ip
+      - link
+      - del
+      - "{{ bridge.name }}"
+    removes: "/sys/class/net/{{ bridge.name }}"
   loop: "{{ systemd_bridge_bridges }}"
   loop_control:
     loop_var: bridge

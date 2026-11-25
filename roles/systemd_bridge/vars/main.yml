@@ -1,0 +1,16 @@
+---
+# vars file for ak1ra_lab.network.systemd_bridge
+# Role-internal constants (do not override).
+
+systemd_bridge_state_available:
+  - present
+  - absent
+
+_systemd_bridge_network_dir: /etc/systemd/network
+_systemd_bridge_nm_conf_dir: /etc/NetworkManager/conf.d
+
+# Marker embedded in every file this role renders (comment line).  The
+# networkd conflict preflight greps for it to tell role-owned files apart
+# from hand-written or third-party configuration that happens to use the same
+# device-based file names.
+_systemd_bridge_file_marker: ak1ra_lab.network.systemd_bridge

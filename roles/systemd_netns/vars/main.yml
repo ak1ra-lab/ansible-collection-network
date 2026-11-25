@@ -8,10 +8,6 @@
 # Declarative state choices.
 systemd_netns_state_available: [present, absent]
 
-# Exit-IP echo service used by the verification task (both checks use curl
-# for consistent behavior).
-systemd_netns_verify_url: https://ip.sb
-
 # Derived names and values (do not modify manually)
 #
 # Kernel interface names are capped at 15 characters (IFNAMSIZ), so the veth

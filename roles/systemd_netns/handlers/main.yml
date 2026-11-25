@@ -1,11 +1,12 @@
 ---
 # handlers file for ak1ra_lab.network.systemd_netns
 
-- name: systemctl daemon-reload
+- name: systemd_netns daemon-reload
   ansible.builtin.systemd_service:
     daemon_reload: true
 
-- name: restart netns service
+- name: systemd_netns restart netns service
+  when: not (ansible_check_mode and not (_systemd_netns_unit_pre_stat.stat.exists | default(true)))
   ansible.builtin.systemd_service:
     name: "{{ _systemd_netns_service }}"
     state: restarted

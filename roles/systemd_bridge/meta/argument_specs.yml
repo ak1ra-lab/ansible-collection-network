@@ -1,3 +1,4 @@
+---
 argument_specs:
   main:
     short_description: Declare host-level Linux bridges
@@ -8,8 +9,7 @@ argument_specs:
       systemd_bridge_state:
         description: 'Declarative state: present - apply the bridge configuration absent - tear down the declared bridges:
           drop-ins, .netdev/.network files and the bridges themselves (any remaining ports are released from the bridge before
-          it is deleted). Per-bridge `absent_release_mode` keeps the host reachable through the freed physical interface (see
-          below).'
+          it is deleted). Per-bridge `absent_release_mode` keeps the host reachable through the freed physical interface.'
         type: str
         choices:
           - present
@@ -17,11 +17,67 @@ argument_specs:
         default: present
         required: false
       systemd_bridge_bridges:
-        description: Bridges to manage. Each entry supports name, interface, address, gateway, dns, stp, forward_delay, ageing_time,
-          multicast_snooping, vlan_filtering, and absent_release_mode.
+        description: Bridges to manage. Each entry defines a Linux bridge and its optional enslaved interface and L3 config.
         type: list
+        elements: dict
         default: []
         required: false
+        options:
+          name:
+            description: Bridge device name (valid Linux interface name, at most 15 characters).
+            type: str
+            required: true
+          interface:
+            description: Optional dedicated physical interface enslaved into the bridge.
+            type: str
+            required: false
+          address:
+            description: Optional canonical IPv4 CIDR assigned to the bridge itself.
+            type: str
+            required: false
+          gateway:
+            description: Optional bare IPv4 default gateway inside the bridge address subnet (at most one per host).
+            type: str
+            required: false
+          dns:
+            description: Optional non-empty list of IPv4 DNS resolvers for the bridge (requires address).
+            type: list
+            elements: str
+            required: false
+          stp:
+            description: Enable Spanning Tree Protocol on the bridge.
+            type: bool
+            default: false
+            required: false
+          forward_delay:
+            description: Bridge forward delay in seconds.
+            type: float
+            default: 0
+            required: false
+          ageing_time:
+            description: Bridge FDB entry lifetime in seconds.
+            type: float
+            default: 300
+            required: false
+          multicast_snooping:
+            description: Enable IGMP/MLD multicast snooping on the bridge.
+            type: bool
+            default: true
+            required: false
+          vlan_filtering:
+            description: Enable 802.1Q VLAN filtering on the bridge.
+            type: bool
+            default: false
+            required: false
+          absent_release_mode:
+            description: How to configure the freed physical interface when tearing down the bridge (state absent).
+            type: str
+            choices:
+              - none
+              - static
+              - dhcp
+            default: none
+            required: false
       systemd_bridge_conflict_check:
         description: 'Strictness of the networkd conflict preflight: fail when other systemd-networkd configuration files
           (in /etc, /run or /usr/lib) already match an interface or bridge this role is about to manage. Set false to downgrade

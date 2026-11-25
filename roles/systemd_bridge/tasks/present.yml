@@ -41,66 +41,78 @@
   ansible.builtin.file:
     path: "{{ _systemd_bridge_network_dir }}"
     state: directory
+    owner: root
+    group: root
     mode: "0755"
 
 - name: ensure NetworkManager conf.d directory exists (when NetworkManager is present)
-  when: >-
-    systemd_bridge_bridges | length > 0
-    and _systemd_bridge_nm_installed | ansible.builtin.bool
+  when:
+    - systemd_bridge_bridges | length > 0
+    - _systemd_bridge_nm_installed | ansible.builtin.bool
   ansible.builtin.file:
     path: "{{ _systemd_bridge_nm_conf_dir }}"
     state: directory
+    owner: root
+    group: root
     mode: "0755"
 
 - name: template NetworkManager unmanaged-devices drop-ins on remote
-  when: >-
-    systemd_bridge_bridges | length > 0
-    and _systemd_bridge_nm_installed | ansible.builtin.bool
-    and bridge.interface is defined
+  when:
+    - systemd_bridge_bridges | length > 0
+    - _systemd_bridge_nm_installed | ansible.builtin.bool
+    - bridge.interface is defined
   ansible.builtin.template:
     src: etc/NetworkManager/conf.d/ansible-bridge.conf.j2
     dest: "{{ _systemd_bridge_nm_conf_dir }}/10-{{ bridge.name }}.conf"
+    owner: root
+    group: root
     mode: "0644"
   loop: "{{ systemd_bridge_bridges }}"
   loop_control:
     loop_var: bridge
     label: "{{ bridge.interface | default('<no interface>') }}"
   notify:
-    - reload NetworkManager
+    - systemd_bridge reload NetworkManager
 
 - name: template bridge netdev files on remote
   ansible.builtin.template:
     src: etc/systemd/network/ansible-bridge.netdev.j2
     dest: "{{ _systemd_bridge_network_dir }}/10-{{ bridge.name }}.netdev"
+    owner: root
+    group: root
     mode: "0644"
   loop: "{{ systemd_bridge_bridges }}"
   loop_control:
     loop_var: bridge
     label: "{{ bridge.name }}"
   notify:
-    - restart systemd-networkd.service
+    - systemd_bridge restart systemd-networkd.service
 
 - name: template physical interface enslave files on remote
+  when: bridge.interface is defined
   ansible.builtin.template:
     src: etc/systemd/network/ansible-bridge-enslave.network.j2
     dest: "{{ _systemd_bridge_network_dir }}/15-{{ bridge.interface }}.network"
+    owner: root
+    group: root
     mode: "0644"
   loop: "{{ systemd_bridge_bridges }}"
   loop_control:
     loop_var: bridge
     label: "{{ bridge.interface | default('<no interface>') }}"
   notify:
-    - restart systemd-networkd.service
-  when: bridge.interface is defined
+    - systemd_bridge restart systemd-networkd.service
 
 - name: template bridge configuration files on remote
   ansible.builtin.template:
     src: etc/systemd/network/ansible-bridge.network.j2
     dest: "{{ _systemd_bridge_network_dir }}/20-{{ bridge.name }}.network"
+    owner: root
+    group: root
     mode: "0644"
   loop: "{{ systemd_bridge_bridges }}"
   loop_control:
     loop_var: bridge
-    label: "{{ bridge.address | default('<no address>') }}"
+    label: "{{ bridge.name }}"
   notify:
-    - restart systemd-networkd.service
+    - systemd_bridge restart systemd-networkd.service

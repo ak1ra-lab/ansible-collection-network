@@ -5,65 +5,85 @@
 # Host-level bridges are owned by ak1ra_lab.network.systemd_bridge (or the
 # host's own network configuration layer) and are never touched here.
 
+# Exact full-line fixed-string match prevents tearing down prefix-similar
+# namespaces (e.g. "app" vs "app2") or regex metacharacters (e.g. "app.1").
 - name: discover systemd drop-ins referencing this namespace
   ansible.builtin.command:
     argv:
       - /usr/bin/grep
-      - -rl
+      - -rlFx
+      - --
       - "NetworkNamespacePath=/run/netns/{{ systemd_netns_name }}"
       - /etc/systemd/system
       - --include=netns.conf
+  check_mode: false
+  register: _systemd_netns_dropins
   changed_when: false
   failed_when: false
-  register: _systemd_netns_dropins
 
+# No native module queries PIDs attached to a Linux network namespace.
 - name: discover processes still inside the namespace
   ansible.builtin.command:
-    cmd: ip netns pids {{ systemd_netns_name }}
+    argv:
+      - /usr/bin/ip
+      - netns
+      - pids
+      - "{{ systemd_netns_name }}"
+  check_mode: false
+  register: _systemd_netns_ns_pids
   changed_when: false
   failed_when: false
-  register: _systemd_netns_ns_pids
 
+# Read /proc/<pid>/cgroup to attribute namespace processes to systemd units.
 - name: read the cgroup of each namespace process (systemd unit attribution)
+  when: _systemd_netns_ns_pids.stdout_lines | default([]) | length > 0
   ansible.builtin.command:
     argv:
       - /usr/bin/cat
-      - "/proc/{{ item }}/cgroup"
+      - "/proc/{{ pid }}/cgroup"
+  check_mode: false
+  register: _systemd_netns_pid_cgroups
+  loop: "{{ _systemd_netns_ns_pids.stdout_lines | default([]) }}"
+  loop_control:
+    loop_var: pid
+    label: "pid {{ pid }}"
   changed_when: false
   failed_when: false
-  register: _systemd_netns_pid_cgroups
-  loop: "{{ _systemd_netns_ns_pids.stdout_lines }}"
-  loop_control:
-    loop_var: item
-    label: "pid {{ item }}"
-  when: _systemd_netns_ns_pids.stdout_lines | length > 0
+
+# Reset before accumulating so allow_duplicates: true invocations never leak
+# units across namespaces in the same play.
+- name: initialize discovered hooked systemd unit list
+  ansible.builtin.set_fact:
+    _systemd_netns_hooked_units: []
 
 - name: derive the systemd units joined to the namespace
+  when: cgroup_res.rc is defined and cgroup_res.rc == 0
   ansible.builtin.set_fact:
     _systemd_netns_hooked_units: >-
-      {{ (_systemd_netns_hooked_units | default([]))
-         + ([ _systemd_netns_pid_unit ] if _systemd_netns_pid_unit else []) }}
+      {{ _systemd_netns_hooked_units
+         + ([_systemd_netns_pid_unit] if _systemd_netns_pid_unit | length > 0 else []) }}
   vars:
-    _cgroup_parts: "{{ (item.stdout | default('')) | trim | ansible.builtin.split('/') }}"
-    _systemd_netns_pid_unit: >-
-      {{ ((_cgroup_parts | select('equalto', 'system.slice') | list | length == 1)
-          and ((_cgroup_parts[-1] | ansible.builtin.split('.'))[-1] == 'service'))
-         | ansible.builtin.ternary(_cgroup_parts[-1], '') }}
+    _cgroup_lines: "{{ (cgroup_res.stdout | default('')) | trim | ansible.builtin.split('\n') }}"
+    _cgroup_service_matches: >-
+      {{ _cgroup_lines
+         | map('ansible.builtin.regex_findall', '/([^/]+\.service)(?:/|$)')
+         | ansible.builtin.flatten
+         | list }}
+    _systemd_netns_pid_unit: "{{ _cgroup_service_matches | last | default('') }}"
   loop: "{{ _systemd_netns_pid_cgroups.results | default([]) }}"
   loop_control:
-    loop_var: item
-    label: "pid {{ item.item }}"
-  when: item.rc is defined and item.rc == 0
+    loop_var: cgroup_res
+    label: "pid {{ cgroup_res.pid }}"
 
 - name: stop systemd services still joined to the namespace
   ansible.builtin.systemd_service:
     name: "{{ unit }}"
     state: stopped
-  failed_when: false
   loop: "{{ _systemd_netns_hooked_units | default([]) | ansible.builtin.unique }}"
   loop_control:
     loop_var: unit
     label: "{{ unit }}"
+  failed_when: false
 
 - name: check whether the netns service unit file is present
   ansible.builtin.stat:
@@ -77,40 +97,49 @@
     enabled: false
     state: stopped
 
+# Re-probe lingering PIDs after stopping the unit (skipped in check mode
+# because the unit was not actually stopped).
 - name: check for processes lingering in the namespace
+  when: not ansible_check_mode
   ansible.builtin.command:
-    cmd: ip netns pids {{ systemd_netns_name }}
+    argv:
+      - /usr/bin/ip
+      - netns
+      - pids
+      - "{{ systemd_netns_name }}"
+  register: _systemd_netns_lingering_pids
   changed_when: false
   failed_when: false
-  register: _systemd_netns_lingering_pids
 
 - name: report lingering namespace processes
-  when: _systemd_netns_lingering_pids.stdout | length > 0
+  when:
+    - not ansible_check_mode
+    - _systemd_netns_lingering_pids.stdout | default('') | length > 0
   ansible.builtin.debug:
     msg: >-
       processes still hold the {{ systemd_netns_name }} namespace:
-      {{ _systemd_netns_lingering_pids.stdout_lines }}.  The namespace is
-      removed from /run/netns but stays alive (with its veth legs gone)
-      until these processes exit; stop them and re-run
+      {{ _systemd_netns_lingering_pids.stdout_lines | default([]) }}.  The
+      namespace is removed from /run/netns but stays alive (with its veth legs
+      gone) until these processes exit; stop them and re-run
       systemd_netns_state: absent to finish the teardown.
 
 - name: remove systemd drop-ins that hooked services into the namespace
   ansible.builtin.file:
-    path: "{{ item }}"
+    path: "{{ dropin }}"
     state: absent
-  loop: "{{ _systemd_netns_dropins.stdout_lines }}"
+  loop: "{{ _systemd_netns_dropins.stdout_lines | default([]) }}"
   loop_control:
-    loop_var: item
-    label: "{{ item }}"
+    loop_var: dropin
+    label: "{{ dropin }}"
   notify:
-    - systemctl daemon-reload
+    - systemd_netns daemon-reload
 
 - name: remove netns service unit file
   ansible.builtin.file:
     path: /etc/systemd/system/{{ _systemd_netns_service }}
     state: absent
   notify:
-    - systemctl daemon-reload
+    - systemd_netns daemon-reload
 
 - name: remove netns convention directory (resolv.conf)
   ansible.builtin.file:
@@ -120,49 +149,74 @@
 - name: apply unit file removals
   ansible.builtin.meta: flush_handlers
 
+# Fallback teardown when the systemd unit file was already removed externally.
 - name: remove leftover namespace (fallback for already-deleted unit files)
   ansible.builtin.command:
-    cmd: /usr/bin/ip netns del {{ systemd_netns_name }}
-  changed_when: false
+    argv:
+      - /usr/bin/ip
+      - netns
+      - del
+      - "{{ systemd_netns_name }}"
+  register: _systemd_netns_leftover_ns_del
+  changed_when: (_systemd_netns_leftover_ns_del.rc | default(1)) == 0
   failed_when: false
 
+# No native module lists veth devices by kernel link type.
 - name: list host-side veth interfaces (leftover leg discovery)
   ansible.builtin.command:
-    cmd: /usr/bin/ip -o link show type veth
+    argv:
+      - /usr/bin/ip
+      - -o
+      - link
+      - show
+      - type
+      - veth
+  check_mode: false
+  register: _systemd_netns_veth_list
   changed_when: false
   failed_when: false
-  register: _systemd_netns_veth_list
 
 - name: collect veth interface names from the listing
   ansible.builtin.set_fact:
-    _systemd_netns_veth_names: "{{ _systemd_netns_veth_list.stdout_lines \
-      | map('ansible.builtin.regex_replace', '^\\d+: ([^:@]+)(@[^:]+)?: .*$', '\\1') \
-      | list }}"
+    _systemd_netns_veth_names: >-
+      {{ _systemd_netns_veth_list.stdout_lines | default([])
+         | map('ansible.builtin.regex_replace', '^\d+: ([^:@]+)(@[^:]+)?: .*$', '\1')
+         | list }}
 
 - name: keep leftover host veth legs of this namespace by naming prefix
   ansible.builtin.set_fact:
-    _systemd_netns_leftover_veth: "{{ _systemd_netns_veth_names \
-      | select('match', '^' ~ _systemd_netns_veth_host_prefix ~ '-[0-9]+$') \
-      | list }}"
+    _systemd_netns_leftover_veth: >-
+      {{ _systemd_netns_veth_names
+         | select('ansible.builtin.match', '^%s-[0-9]+$' | format(_systemd_netns_veth_host_prefix))
+         | list }}
 
+# Fallback removal of host-side veth legs when the unit file was already gone.
 - name: remove leftover host veth legs (fallback for already-deleted unit files)
   ansible.builtin.command:
-    cmd: /usr/bin/ip link del {{ item }}
-  changed_when: false
-  failed_when: false
+    argv:
+      - /usr/bin/ip
+      - link
+      - del
+      - "{{ veth_iface }}"
+  register: _systemd_netns_veth_del
   loop: "{{ _systemd_netns_leftover_veth }}"
   loop_control:
-    loop_var: item
-    label: "{{ item }}"
+    loop_var: veth_iface
+    label: "{{ veth_iface }}"
+  changed_when: (_systemd_netns_veth_del.rc | default(1)) == 0
+  failed_when: false
 
+# rmdir removes only empty drop-in directories while preserving directories
+# that still carry unrelated operator drop-ins.
 - name: remove now-empty drop-in directories (they may still hold other overrides - rmdir only succeeds when empty)
   ansible.builtin.command:
     argv:
       - /usr/bin/rmdir
-      - "{{ item }}"
-  changed_when: false
-  failed_when: false
-  loop: "{{ _systemd_netns_dropins.stdout_lines | map('dirname') | list | ansible.builtin.unique }}"
+      - "{{ dropin_dir }}"
+  register: _systemd_netns_rmdir
+  loop: "{{ _systemd_netns_dropins.stdout_lines | default([]) | map('ansible.builtin.dirname') | list | ansible.builtin.unique }}"
   loop_control:
-    loop_var: item
-    label: "{{ item }}"
+    loop_var: dropin_dir
+    label: "{{ dropin_dir }}"
+  changed_when: (_systemd_netns_rmdir.rc | default(1)) == 0
+  failed_when: false

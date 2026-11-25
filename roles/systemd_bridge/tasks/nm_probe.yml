@@ -1,23 +1,23 @@
 ---
-# tasks/nm_probe.yml - detect a real NetworkManager installation.
+# tasks/nm_probe.yml - detect a real NetworkManager installation and active state.
 #
-# Gating the NetworkManager coexistence work on ansible_facts.services is
+# Gating the NetworkManager coexistence work on ansible_facts['services'] is
 # unreliable: on Debian-family hosts the packaged apt-daily units reference
 # NetworkManager.service in their After= lines, which makes systemd
 # instantiate a not-found unit for it, and service_facts then reports
 # NetworkManager.service even on hosts without NetworkManager installed.
-# Stat the unit file instead - presence of the drop-in target is what the
-# role needs to decide.
+# Stat the unit file instead for installation state, and probe systemctl
+# is-active so reload handlers are skipped when NM is installed but stopped.
 
 - name: probe NetworkManager unit files
   ansible.builtin.stat:
     path: "{{ unit_file }}"
+  register: _systemd_bridge_nm_unit_stats
   loop:
     - /usr/lib/systemd/system/NetworkManager.service
     - /lib/systemd/system/NetworkManager.service
   loop_control:
     loop_var: unit_file
-  register: _systemd_bridge_nm_unit_stats
 
 - name: derive NetworkManager installation state
   ansible.builtin.set_fact:
@@ -26,3 +26,23 @@
          | selectattr('stat', 'defined')
          | selectattr('stat.exists', 'equalto', true)
          | list | length > 0 }}
+
+# No native module checks whether a unit is active without touching it in check mode.
+- name: probe whether NetworkManager.service is active
+  when: _systemd_bridge_nm_installed | ansible.builtin.bool
+  ansible.builtin.command:
+    argv:
+      - /usr/bin/systemctl
+      - is-active
+      - --quiet
+      - NetworkManager.service
+  check_mode: false
+  register: _systemd_bridge_nm_active_probe
+  changed_when: false
+  failed_when: false
+
+- name: derive NetworkManager active state
+  ansible.builtin.set_fact:
+    _systemd_bridge_nm_active: >-
+      {{ (_systemd_bridge_nm_installed | ansible.builtin.bool)
+         and (_systemd_bridge_nm_active_probe.rc | default(1)) == 0 }}

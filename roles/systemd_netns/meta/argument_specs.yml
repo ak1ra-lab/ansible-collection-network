@@ -1,3 +1,4 @@
+---
 argument_specs:
   main:
     short_description: Run systemd services in a network namespace
@@ -24,10 +25,28 @@ argument_specs:
         default: qbittorrent
         required: false
       systemd_netns_links:
-        description: Namespace veth legs, one per segment. Each entry supports bridge, address, gateway, and mac.
+        description: Namespace veth legs, one per segment (at most 10 legs so derived veth names fit within IFNAMSIZ).
         type: list
+        elements: dict
         default: []
         required: false
+        options:
+          bridge:
+            description: Name of an existing host-level Linux bridge to attach this leg to.
+            type: str
+            required: true
+          address:
+            description: Canonical IPv4 CIDR assigned to the namespace end of the veth leg.
+            type: str
+            required: true
+          gateway:
+            description: Optional bare IPv4 default gateway inside the leg's subnet (at most one leg per namespace).
+            type: str
+            required: false
+          mac:
+            description: Optional pinned MAC address (aa:bb:cc:dd:ee:ff) for the namespace end of the veth leg.
+            type: str
+            required: false
       systemd_netns_dns_servers:
         description: Resolvers for the namespace, written to the iproute2-convention path /etc/netns/<name>/resolv.conf (ip
           netns exec bind-mounts it automatically; systemd drop-ins bind this path directly).
@@ -42,6 +61,7 @@ argument_specs:
           (NetworkNamespacePath= plus the PartOf=/Requires=/After= wiring). The role only writes/removes the drop-in; it never
           enables, starts, restarts or otherwise manages these units. Template units work by passing e.g. "qbittorrent-nox@.service".
         type: list
+        elements: str
         default: []
         required: false
       systemd_netns_disable_ipv6:

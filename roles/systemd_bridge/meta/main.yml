@@ -1,3 +1,4 @@
+---
 # Role metadata for ak1ra_lab.network.systemd_bridge
 
 galaxy_info:
@@ -23,3 +24,5 @@ galaxy_info:
     - networkd
 
 dependencies: []
+
+allow_duplicates: false

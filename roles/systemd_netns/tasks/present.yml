@@ -23,27 +23,40 @@
   ansible.builtin.file:
     path: /etc/netns/{{ systemd_netns_name }}
     state: directory
+    owner: root
+    group: root
     mode: "0755"
 
 - name: template namespace resolv.conf (iproute2 netns convention; systemd drop-ins bind this path directly)
   ansible.builtin.template:
     src: etc/netns/resolv.conf.j2
     dest: /etc/netns/{{ systemd_netns_name }}/resolv.conf
+    owner: root
+    group: root
     mode: "0644"
+
+- name: check whether netns systemd service unit already exists
+  ansible.builtin.stat:
+    path: /etc/systemd/system/{{ _systemd_netns_service }}
+  register: _systemd_netns_unit_pre_stat
 
 - name: template netns systemd service unit on remote
   ansible.builtin.template:
     src: etc/systemd/system/ansible-netns.service.j2
     dest: /etc/systemd/system/{{ _systemd_netns_service }}
+    owner: root
+    group: root
     mode: "0644"
   notify:
-    - systemctl daemon-reload
-    - restart netns service
+    - systemd_netns daemon-reload
+    - systemd_netns restart netns service
 
 - name: ensure systemd drop-in directories for hooked services exist
   ansible.builtin.file:
     path: /etc/systemd/system/{{ service }}.d
     state: directory
+    owner: root
+    group: root
     mode: "0755"
   loop: "{{ systemd_netns_hook_services }}"
   loop_control:
@@ -54,15 +67,21 @@
   ansible.builtin.template:
     src: etc/systemd/system/hook.service.d/netns.conf.j2
     dest: /etc/systemd/system/{{ service }}.d/netns.conf
+    owner: root
+    group: root
     mode: "0644"
   loop: "{{ systemd_netns_hook_services }}"
   loop_control:
     loop_var: service
     label: "{{ service }}"
   notify:
-    - systemctl daemon-reload
+    - systemd_netns daemon-reload
+
+- name: apply pending netns unit reloads and restarts before starting or verifying
+  ansible.builtin.meta: flush_handlers
 
 - name: enable and start netns service
+  when: not (ansible_check_mode and not _systemd_netns_unit_pre_stat.stat.exists)
   ansible.builtin.systemd_service:
     name: "{{ _systemd_netns_service }}"
     enabled: true
@@ -70,8 +89,11 @@
     daemon_reload: true
 
 - name: verify namespace egress (informational)
-  when: systemd_netns_verify | ansible.builtin.bool
+  when:
+    - systemd_netns_verify | ansible.builtin.bool
+    - not ansible_check_mode
   block:
+    # No native module runs an HTTP probe inside a Linux network namespace.
     - name: collect namespace exit IP
       ansible.builtin.command:
         argv:
@@ -85,10 +107,11 @@
           - --max-time
           - "10"
           - "{{ systemd_netns_verify_url }}"
+      register: _systemd_netns_verify_ns
       changed_when: false
       failed_when: false
-      register: _systemd_netns_verify_ns
 
+    # Use curl for parity with the namespace check above.
     - name: collect host exit IP
       ansible.builtin.command:
         argv:
@@ -98,9 +121,9 @@
           - --max-time
           - "10"
           - "{{ systemd_netns_verify_url }}"
+      register: _systemd_netns_verify_host
       changed_when: false
       failed_when: false
-      register: _systemd_netns_verify_host
 
     - name: report egress addresses
       ansible.builtin.debug:

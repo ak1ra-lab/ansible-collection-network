@@ -89,3 +89,7 @@ systemd_netns_sysctl_params: {}
 # service from inside the namespace and from the host.  Never fails the run -
 # comparing the two addresses is the operator's verdict.
 systemd_netns_verify: false
+
+# Exit-IP echo service used by the verification task (both checks use curl
+# for consistent behavior).
+systemd_netns_verify_url: https://ip.sb
