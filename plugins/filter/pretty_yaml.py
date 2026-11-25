@@ -71,6 +71,9 @@ class _IndentedDumper(yaml.SafeDumper):
     def increase_indent(self, flow: bool = False, indentless: bool = False) -> Any:
         return super().increase_indent(flow, False)
 
+    def ignore_aliases(self, data: Any) -> bool:
+        return True
+
 
 # Ansible's templating hands filters tagged/lazy subclasses of the builtin
 # types (e.g. _AnsibleLazyTemplateDict -> _AnsibleTaggedDict -> dict) that
@@ -80,7 +83,6 @@ for _type, _representer in (
     (dict, SafeRepresenter.represent_dict),
     (list, SafeRepresenter.represent_list),
     (str, SafeRepresenter.represent_str),
-    (bool, SafeRepresenter.represent_bool),
     (int, SafeRepresenter.represent_int),
     (float, SafeRepresenter.represent_float),
 ):

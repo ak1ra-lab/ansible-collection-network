@@ -41,3 +41,37 @@ def test_key_order_is_preserved() -> None:
     out = to_pretty_yaml({"name": "PROXY", "type": "select", "proxies": ["DIRECT"]})
     assert out.splitlines()[0] == "name: PROXY"
     assert out.splitlines()[1] == "type: select"
+
+
+def test_builtin_subclasses_render_like_plain_types() -> None:
+    class _TaggedDict(dict):
+        pass
+
+    class _TaggedList(list):
+        pass
+
+    class _TaggedStr(str):
+        pass
+
+    class _TaggedInt(int):
+        pass
+
+    class _TaggedFloat(float):
+        pass
+
+    payload = _TaggedDict(
+        {
+            _TaggedStr("name"): _TaggedStr("🚀 所有节点"),
+            _TaggedStr("ports"): _TaggedList([_TaggedInt(443), _TaggedFloat(1.5)]),
+            _TaggedStr("enabled"): True,
+        }
+    )
+    assert to_pretty_yaml(payload) == "name: 🚀 所有节点\nports:\n  - 443\n  - 1.5\nenabled: true\n"
+
+
+def test_shared_containers_do_not_emit_yaml_aliases() -> None:
+    shared_alpn = ["h2", "http/1.1"]
+    out = to_pretty_yaml([{"name": "a", "alpn": shared_alpn}, {"name": "b", "alpn": shared_alpn}])
+    assert "&id" not in out
+    assert "*id" not in out
+    assert out.count("- h2") == 2

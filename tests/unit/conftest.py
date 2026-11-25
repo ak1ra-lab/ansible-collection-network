@@ -25,7 +25,7 @@ def _role_defaults(role: str) -> dict[str, Any]:
     return yaml.safe_load(path.read_text(encoding="utf-8")) or {}
 
 
-@pytest.fixture(scope="session")
+@pytest.fixture
 def mihomo_client_defaults() -> dict[str, Any]:
     """The shipped ak1ra_lab.network.mihomo_client defaults."""
     return _role_defaults("mihomo_client")
