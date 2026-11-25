@@ -118,6 +118,7 @@ ANYTLS_SECURITY_MODES = ("certificate", "jls")
 # mihomo clamps a Hysteria2 hop interval below 5 seconds to 5; reject such a
 # value up front instead of silently changing the client behaviour.
 HYSTERIA2_MIN_HOP_INTERVAL = 5
+HYSTERIA2_MAX_HOP_INTERVAL = 65535
 
 _BASE_DEFAULTS: dict[str, Any] = {
     "log_level": "warning",
@@ -250,52 +251,73 @@ def _validate_hysteria2_obfs_masquerade(config: dict[str, Any]) -> None:
         )
 
 
-def _parse_port_range(value: Any, key: str) -> tuple[int, int, str]:
-    """Parse one contiguous port range (``N`` or ``N-M``) and canonicalize it."""
+def _parse_int_range(
+    value: Any,
+    key: str,
+    *,
+    minimum: int,
+    maximum: int,
+    noun: str,
+    example: str,
+    unit: str = "",
+) -> tuple[int, int, str]:
+    """Parse an integer or inclusive ``N-M`` range and canonicalize it."""
     if isinstance(value, int) and not isinstance(value, bool):
         value = str(value)
     if not isinstance(value, str):
-        _fail(f"{key} must be a port or port range string, got {type(value).__name__}")
+        _fail(f"{key} must be a {noun} string, got {type(value).__name__}")
     value = value.strip()
-    match = re.fullmatch(r"([0-9]{1,5})(?:-([0-9]{1,5}))?", value)
+    match = re.fullmatch(r"([0-9]+)(?:-([0-9]+))?", value)
     if not match:
-        _fail(f"{key} must be a single port or contiguous port range (e.g. 20000-20100), got {value!r}")
+        _fail(f"{key} must be a single {noun} (e.g. {example}), got {value!r}")
     low = int(match.group(1))
     high = int(match.group(2) or low)
-    if not 1 <= low <= high <= 65535:
-        _fail(f"{key} must satisfy 1 <= start <= end <= 65535, got {value!r}")
+    if low < minimum:
+        _fail(f"{key} must be at least {minimum}{unit}, got {value!r}")
+    if low > high or high > maximum:
+        _fail(f"{key} must satisfy {minimum} <= start <= end <= {maximum}{unit}, got {value!r}")
     return low, high, f"{low}-{high}" if low != high else str(low)
 
 
-def _hysteria2_port_hopping_enabled(config: dict[str, Any]) -> bool:
-    return _truthy(config["hysteria2_port_hopping_enabled"])
-
-
-def _hysteria2_port_hopping_range(config: dict[str, Any]) -> str:
-    return _parse_port_range(config["hysteria2_port_hopping_range"], "hysteria2_port_hopping_range")[2]
+def _parse_port_range(value: Any, key: str) -> tuple[int, int, str]:
+    return _parse_int_range(
+        value,
+        key,
+        minimum=1,
+        maximum=65535,
+        noun="port or contiguous port range",
+        example="20000-20100",
+    )
 
 
 def _hysteria2_hop_interval(config: dict[str, Any]) -> str:
     value = config["hysteria2_port_hopping_interval"]
     if value is None or (isinstance(value, str) and not value.strip()):
         value = "30"
-    low, _high, canonical = _parse_port_range(value, "hysteria2_port_hopping_interval")
-    if low < HYSTERIA2_MIN_HOP_INTERVAL:
-        _fail(f"hysteria2_port_hopping_interval must be at least {HYSTERIA2_MIN_HOP_INTERVAL} seconds, got {value!r}")
-    return canonical
+    return _parse_int_range(
+        value,
+        "hysteria2_port_hopping_interval",
+        minimum=HYSTERIA2_MIN_HOP_INTERVAL,
+        maximum=HYSTERIA2_MAX_HOP_INTERVAL,
+        noun="hop interval in seconds or range",
+        example="15-45",
+        unit=" seconds",
+    )[2]
 
 
 def _validate_hysteria2_port_hopping(
     config: dict[str, Any],
     enabled: list[str],
     ports: dict[int, str],
-) -> None:
-    if not _hysteria2_port_hopping_enabled(config):
-        return
+) -> tuple[str, str] | None:
+    if not _truthy(config["hysteria2_port_hopping_enabled"]):
+        return None
     if "hysteria2" not in enabled:
         _fail("hysteria2_port_hopping_enabled requires enable_hysteria2")
-    low, high, _ = _parse_port_range(config["hysteria2_port_hopping_range"], "hysteria2_port_hopping_range")
-    _hysteria2_hop_interval(config)
+    low, high, canonical_range = _parse_port_range(
+        config["hysteria2_port_hopping_range"], "hysteria2_port_hopping_range"
+    )
+    hop_interval = _hysteria2_hop_interval(config)
     for port, owner in ports.items():
         if owner == "hysteria2":
             continue
@@ -304,6 +326,7 @@ def _validate_hysteria2_port_hopping(
                 f"hysteria2_port_hopping_range {low}-{high} overlaps {owner} port {port}; "
                 "the DNAT rule is UDP-only but the range must stay clear of every other listener"
             )
+    return canonical_range, hop_interval
 
 
 def _split_host_port(value: str, key: str) -> tuple[str, int]:
@@ -864,14 +887,15 @@ def _trojan_client_proxies(config: dict[str, Any], prefix: str, hostname: str) -
 
 
 def _hysteria2_client_proxies(
-    config: dict[str, Any], prefix: str, hostname: str, alpn: list[str]
+    config: dict[str, Any],
+    prefix: str,
+    hostname: str,
+    alpn: list[str],
+    port_hopping: tuple[str, str] | None = None,
 ) -> list[dict[str, Any]]:
     _validate_hysteria2_obfs_masquerade(config)
     obfs_enabled = _truthy(config["hysteria2_obfs_enabled"])
     obfs_password = _hysteria2_obfs_password(config) if obfs_enabled else ""
-    hopping = _hysteria2_port_hopping_enabled(config)
-    hopping_range = _hysteria2_port_hopping_range(config) if hopping else ""
-    hop_interval = _hysteria2_hop_interval(config) if hopping else ""
     proxies: list[dict[str, Any]] = []
     for user in _users(config, "hysteria2"):
         proxy: dict[str, Any] = {
@@ -882,12 +906,11 @@ def _hysteria2_client_proxies(
             "sni": hostname,
             "skip-cert-verify": False,
         }
-        if hopping:
+        if port_hopping is not None:
             # mihomo ignores `port` when `ports` is present; emit only the
             # hop range so the generated node cannot silently fall back to
             # the fixed listener port.
-            proxy["ports"] = hopping_range
-            proxy["hop-interval"] = hop_interval
+            proxy["ports"], proxy["hop-interval"] = port_hopping
         else:
             proxy["port"] = config["hysteria2_port"]
         if obfs_enabled:
@@ -1109,12 +1132,12 @@ def mihomo_server_client_proxies(
         _validate_port(c, protocol)
     anytls_mode = _anytls_security_mode(c, enabled)
     ports = _validate_ports_unique(c, enabled)
-    _validate_hysteria2_port_hopping(c, enabled, ports)
+    port_hopping = _validate_hysteria2_port_hopping(c, enabled, ports)
 
     builders = {
         "shadowsocks": lambda: _shadowsocks_client_proxies(c, prefix, hostname),
         "trojan": lambda: _trojan_client_proxies(c, prefix, hostname),
-        "hysteria2": lambda: _hysteria2_client_proxies(c, prefix, hostname, alpn),
+        "hysteria2": lambda: _hysteria2_client_proxies(c, prefix, hostname, alpn, port_hopping),
         "vless": lambda: _vless_client_proxies(c, prefix, hostname),
         "tuic": lambda: _tuic_client_proxies(c, prefix, hostname, alpn),
         "anytls": lambda: _anytls_client_proxies(c, prefix, hostname, anytls_mode),

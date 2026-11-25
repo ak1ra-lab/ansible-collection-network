@@ -470,13 +470,14 @@ def test_hysteria2_port_hopping_range_validation(value: str) -> None:
 
 @pytest.mark.parametrize("value", ["4", "10-5", "70000", "abc", "5,10"])
 def test_hysteria2_port_hopping_interval_validation(value: str) -> None:
-    with pytest.raises(AnsibleFilterError, match="hysteria2_port_hopping_interval"):
+    with pytest.raises(AnsibleFilterError, match="hysteria2_port_hopping_interval") as exc_info:
         mihomo_server_config(
             all_protocols(
                 hysteria2_port_hopping_enabled=True,
                 hysteria2_port_hopping_interval=value,
             )
         )
+    assert "port range" not in str(exc_info.value)
 
 
 def test_anytls_padding_scheme() -> None:
