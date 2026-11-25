@@ -8,4 +8,4 @@
     path: /etc/nftables.d/ansible_flow_offload.nft
     state: absent
   notify:
-    - systemctl restart nftables.service
+    - flow_offload restart nftables.service

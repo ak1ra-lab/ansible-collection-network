@@ -24,8 +24,8 @@ argument_specs:
           gathered, so the absent state works with gather_facts false.
         type: list
         elements: str
-        default: |-
-          {{ ansible_facts.interfaces | default([])
+        default: >-
+          {{ ansible_facts['interfaces'] | default([])
              | select('ansible.builtin.match', '^(eth|en[psx]|br)')
              | sort | unique | list }}
         required: false

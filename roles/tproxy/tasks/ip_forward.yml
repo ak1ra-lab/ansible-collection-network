@@ -3,7 +3,7 @@
   ansible.posix.sysctl:
     name: "{{ sysctl_param.name }}"
     value: "{{ sysctl_param.value }}"
-    state: "{{ 'present' if _tproxy_enable_ip_forward else 'absent' }}"
+    state: "{{ 'present' if (_tproxy_enable_ip_forward | ansible.builtin.bool) else 'absent' }}"
     sysctl_file: /etc/sysctl.d/90-ansible-tproxy-ip_forward.conf
     reload: true
     ignoreerrors: true

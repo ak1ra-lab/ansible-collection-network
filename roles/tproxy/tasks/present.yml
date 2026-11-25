@@ -1,57 +1,67 @@
 ---
 # tasks/present.yml - apply the TPROXY plumbing (tproxy_state: present)
 
-- name: ensure packages is installed
+- name: ensure required TPROXY packages are installed
   ansible.builtin.package:
     name:
-      - bash
-      - curl
       - iproute2
       - nftables
     state: present
+  register: _tproxy_pkg
 
-- name: enable tcp_bbr
+- name: configure tcp_bbr sysctl and module
   when:
+    - tproxy_tcp_bbr_enabled | ansible.builtin.bool
+    - ansible_facts['kernel'] is defined
     - ansible_facts['kernel'] is ansible.builtin.version('4.9.0', '>=')
-    - (tproxy_tcp_bbr_enabled | ansible.builtin.bool)
   ansible.builtin.import_tasks: tcp_bbr.yml
 
-- name: ensure ip_forward state
+- name: configure ip_forward sysctls
   ansible.builtin.import_tasks: ip_forward.yml
 
-- name: set Netfilter conntrack sysfs variables
+- name: configure Netfilter conntrack sysctls
   ansible.builtin.import_tasks: nf_conntrack.yml
 
-- name: create drop-in directory
+- name: ensure /etc/iproute2/rt_tables.d directory exists
   ansible.builtin.file:
-    path: "{{ directory }}"
+    path: /etc/iproute2/rt_tables.d
     state: directory
+    owner: root
+    group: root
     mode: "0755"
-  loop:
-    - /etc/iproute2/rt_tables.d
-  loop_control:
-    loop_var: directory
 
-# 先创建路由表
+# Create the named iproute2 routing table before configuring policy routing.
 - name: template iproute2 rt_tables on remote
   ansible.builtin.template:
     src: etc/iproute2/rt_tables.d/ansible_tproxy.conf.j2
     dest: /etc/iproute2/rt_tables.d/ansible_tproxy.conf
+    owner: root
+    group: root
     mode: "0644"
 
-# 添加 ip rule (policy routing) 和 ip route (local default)
+- name: check whether ansible-tproxy-routing.service already exists
+  when: _tproxy_enable_routing | ansible.builtin.bool
+  ansible.builtin.stat:
+    path: /etc/systemd/system/ansible-tproxy-routing.service
+  register: _tproxy_routing_unit
+
+# Install the policy routing unit (ip rule + local default ip route).
 - name: template ansible-tproxy-routing.service on remote
-  when: (_tproxy_enable_routing | ansible.builtin.bool)
+  when: _tproxy_enable_routing | ansible.builtin.bool
   ansible.builtin.template:
     src: etc/systemd/system/ansible-tproxy-routing.service.j2
     dest: /etc/systemd/system/ansible-tproxy-routing.service
+    owner: root
+    group: root
     mode: "0644"
   notify:
-    - systemctl daemon-reload
-    - restart ansible-tproxy-routing.service
+    - tproxy daemon-reload
+    - tproxy restart ansible-tproxy-routing.service
 
 - name: enable and start ansible-tproxy-routing.service
-  when: (_tproxy_enable_routing | ansible.builtin.bool)
+  when:
+    - _tproxy_enable_routing | ansible.builtin.bool
+    - not (ansible_check_mode and not _tproxy_routing_unit.stat.exists)
   ansible.builtin.systemd_service:
     name: ansible-tproxy-routing.service
     enabled: true
@@ -59,12 +69,14 @@
     daemon_reload: true
 
 - name: template static /etc/resolv.conf
-  when: (tproxy_etc_resolv_conf | ansible.builtin.bool)
+  when: tproxy_etc_resolv_conf | ansible.builtin.bool
   ansible.builtin.template:
     src: etc/resolv.conf.j2
     dest: /etc/resolv.conf
+    owner: root
+    group: root
     mode: "0644"
 
-# nftables 才是一切的关键, 为 packet 打 fwmark
-- name: ensure /etc/nftables.conf
+# Configure nftables fwmark and TPROXY interception rules.
+- name: configure nftables for TPROXY
   ansible.builtin.import_tasks: nftables.yml

@@ -3,13 +3,30 @@
 # present) while flow_offload_enabled is the master switch: the disabled path
 # only removes a drop-in left behind by a previous run.
 
-- name: require a flowtable device list when the master switch is on
+- name: gather network facts when interface list is missing
+  when:
+    - flow_offload_enabled | ansible.builtin.bool
+    - ansible_facts['interfaces'] is not defined
+  ansible.builtin.setup:
+    gather_subset:
+      - "!all"
+      - "!min"
+      - network
+
+- name: require a valid flowtable device list when the master switch is on
   when: flow_offload_enabled | ansible.builtin.bool
   ansible.builtin.assert:
     that:
+      - flow_offload_interfaces is sequence
+      - flow_offload_interfaces is not string
       - flow_offload_interfaces | length > 0
+      - >-
+        flow_offload_interfaces
+        | reject('ansible.builtin.match', '^[a-zA-Z0-9_.:@-]{1,15}$')
+        | list | length == 0
     fail_msg: >-
-      flow_offload_interfaces is empty; gather facts or pin an explicit list.
+      flow_offload_interfaces must be a non-empty list of valid Linux interface
+      names (got: {{ flow_offload_interfaces }}).
     quiet: true
 
 - name: ensure nftables package is installed
@@ -17,12 +34,15 @@
   ansible.builtin.package:
     name: nftables
     state: present
+  register: _flow_offload_pkg
 
 - name: ensure /etc/nftables.d directory exists
   when: flow_offload_enabled | ansible.builtin.bool
   ansible.builtin.file:
     path: /etc/nftables.d
     state: directory
+    owner: root
+    group: root
     mode: "0755"
 
 - name: template flow offload nft rules on remote
@@ -30,9 +50,11 @@
   ansible.builtin.template:
     src: etc/nftables.d/ansible_flow_offload.nft.j2
     dest: /etc/nftables.d/ansible_flow_offload.nft
+    owner: root
+    group: root
     mode: "0644"
   notify:
-    - systemctl restart nftables.service
+    - flow_offload restart nftables.service
 
 - name: remove flow offload nft ruleset file when the master switch is off
   when: not (flow_offload_enabled | ansible.builtin.bool)
@@ -40,10 +62,13 @@
     path: /etc/nftables.d/ansible_flow_offload.nft
     state: absent
   notify:
-    - systemctl restart nftables.service
+    - flow_offload restart nftables.service
 
-- name: ensure nftables.service enabled
-  when: flow_offload_enabled | ansible.builtin.bool
+- name: ensure nftables.service enabled and started
+  when:
+    - flow_offload_enabled | ansible.builtin.bool
+    - not (ansible_check_mode and (_flow_offload_pkg is ansible.builtin.changed))
   ansible.builtin.systemd_service:
     name: nftables.service
     enabled: true
+    state: started

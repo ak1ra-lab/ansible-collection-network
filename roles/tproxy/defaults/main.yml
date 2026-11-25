@@ -9,14 +9,12 @@
 #   gateway - proxy forwarded (LAN) and local traffic; enables ip_forward
 #   local   - proxy local traffic only
 tproxy_mode: gateway
-tproxy_mode_available: [local, gateway]
 
 # Declarative state:
 #   present - apply the TPROXY plumbing
 #   absent  - atomically tear down everything this role created (see
 #             tasks/reset.yml); shared system files are left untouched
 tproxy_state: present
-tproxy_state_available: [present, absent]
 
 # Port the proxy engine listens on with its TPROXY inbound.
 # DNS transparent interception (chain-first prerouting rule) delivers packets
@@ -39,21 +37,21 @@ tproxy_bypass_mark: 225
 # An absent default route yields an empty string so role argument validation
 # does not fail on hosts that never use the corresponding address family.
 tproxy_interface: >-
-  {{ ansible_facts['default_ipv4'].interface
+  {{ ansible_facts['default_ipv4']['interface']
      if ansible_facts['default_ipv4'] is defined
-     and ansible_facts['default_ipv4'].interface is defined
+     and ansible_facts['default_ipv4']['interface'] is defined
      else '' }}
 tproxy_interface6: >-
-  {{ ansible_facts['default_ipv6'].interface
+  {{ ansible_facts['default_ipv6']['interface']
      if ansible_facts['default_ipv6'] is defined
-     and ansible_facts['default_ipv6'].interface is defined
+     and ansible_facts['default_ipv6']['interface'] is defined
      else '' }}
 
 # IPv6 support.  Defaults to auto-detection of a default IPv6 interface;
 # override to force on/off.
 tproxy_enable_ipv6: >-
   {{ ansible_facts['default_ipv6'] is defined
-     and ansible_facts['default_ipv6'].interface is defined }}
+     and ansible_facts['default_ipv6']['interface'] is defined }}
 
 # Kernel-level bypass / reject CIDRs applied directly in nftables.
 # Domain-level policy belongs to the proxy engine's profile; these lists only
@@ -81,7 +79,3 @@ tproxy_etc_resolv_conf: true
 tproxy_etc_resolv_conf_servers:
   - 1.1.1.1
   - 1.0.0.1
-
-# Internal: feature flags derived from tproxy_mode (do not modify manually)
-_tproxy_enable_ip_forward: "{{ tproxy_mode == 'gateway' }}"
-_tproxy_enable_routing: "{{ tproxy_mode in ['local', 'gateway'] }}"

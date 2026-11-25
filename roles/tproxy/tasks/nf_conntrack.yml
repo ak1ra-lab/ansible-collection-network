@@ -1,10 +1,17 @@
 ---
 # https://docs.kernel.org/networking/nf_conntrack-sysctl.html
+- name: load nf_conntrack kernel module
+  when: tproxy_sysctl_nf_conntrack | ansible.builtin.bool
+  community.general.modprobe:
+    name: nf_conntrack
+    state: present
+    persistent: present
+
 - name: set Netfilter conntrack sysfs variables
   ansible.posix.sysctl:
     name: "{{ sysctl_param.name }}"
     value: "{{ sysctl_param.value }}"
-    state: "{{ 'present' if tproxy_sysctl_nf_conntrack else 'absent' }}"
+    state: "{{ 'present' if (tproxy_sysctl_nf_conntrack | ansible.builtin.bool) else 'absent' }}"
     sysctl_file: /etc/sysctl.d/90-ansible-tproxy-nf_conntrack.conf
     reload: true
     ignoreerrors: true

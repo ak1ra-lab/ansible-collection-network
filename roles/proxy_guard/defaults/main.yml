@@ -5,7 +5,6 @@
 #   present - apply the proxy guard table
 #   absent  - remove the table file this role created (tasks/reset.yml)
 proxy_guard_state: present
-proxy_guard_state_available: [present, absent]
 
 # Master switch - disabled by default.  Review all parameters below before
 # enabling.  With the switch off, tasks/present.yml only removes a drop-in

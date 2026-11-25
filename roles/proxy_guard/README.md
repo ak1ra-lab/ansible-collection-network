@@ -30,7 +30,7 @@ Two chains are used:
 
 Protection layers (evaluation order):
 
-1. `[prerouting]` `fib saddr local accept` — skip rate-limiting for the
+1. `[prerouting]` `fib saddr type local accept` — skip rate-limiting for the
    gateway's own traffic (otherwise the gateway could throttle/ban itself and
    break proxy operation entirely).
 2. `[prerouting]` auto-ban enforcement — drop ALL TCP (new + established) from

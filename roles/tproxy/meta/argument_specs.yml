@@ -1,3 +1,4 @@
+---
 argument_specs:
   main:
     short_description: Engine-agnostic TPROXY transparent proxy plumbing (experimental)
@@ -54,46 +55,49 @@ argument_specs:
       tproxy_interface:
         description: IPv4 exit interface. Defaults to the fact-detected default interface.
         type: str
-        default: |-
-          {{ ansible_facts['default_ipv4'].interface
+        default: >-
+          {{ ansible_facts['default_ipv4']['interface']
              if ansible_facts['default_ipv4'] is defined
-             and ansible_facts['default_ipv4'].interface is defined
+             and ansible_facts['default_ipv4']['interface'] is defined
              else '' }}
         required: false
       tproxy_interface6:
         description: IPv6 exit interface. Defaults to the fact-detected default IPv6 interface.
         type: str
-        default: |-
-          {{ ansible_facts['default_ipv6'].interface
+        default: >-
+          {{ ansible_facts['default_ipv6']['interface']
              if ansible_facts['default_ipv6'] is defined
-             and ansible_facts['default_ipv6'].interface is defined
+             and ansible_facts['default_ipv6']['interface'] is defined
              else '' }}
         required: false
       tproxy_enable_ipv6:
-        description: Enable IPv6 interception. Defaults to whether a default IPv6 interface exists.
-        type: str
-        default: |-
-          {{ ansible_facts['default_ipv6'] is defined
-             and ansible_facts['default_ipv6'].interface is defined }}
+        description: >-
+          Enable IPv6 interception. Defaults to true when ansible_facts['default_ipv6']['interface']
+          is defined, and false otherwise.
+        type: bool
         required: false
       tproxy_bypass_cidr4:
         description: IPv4 CIDRs that never enter the transparent proxy path.
         type: list
+        elements: str
         default: []
         required: false
       tproxy_bypass_cidr6:
         description: IPv6 CIDRs that never enter the transparent proxy path.
         type: list
+        elements: str
         default: []
         required: false
       tproxy_reject_cidr4:
         description: IPv4 CIDRs rejected at the kernel level.
         type: list
+        elements: str
         default: []
         required: false
       tproxy_reject_cidr6:
         description: IPv6 CIDRs rejected at the kernel level.
         type: list
+        elements: str
         default: []
         required: false
       tproxy_tcp_bbr_enabled:

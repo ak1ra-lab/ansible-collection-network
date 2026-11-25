@@ -9,6 +9,7 @@
   ansible.posix.sysctl:
     name: "{{ sysctl_param.name }}"
     value: "{{ sysctl_param.value }}"
+    state: present
     sysctl_file: /etc/sysctl.d/90-ansible-tproxy-tcp_bbr.conf
     reload: true
     ignoreerrors: true

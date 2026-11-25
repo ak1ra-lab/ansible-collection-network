@@ -16,34 +16,44 @@
   ansible.builtin.copy:
     src: etc/systemd/system/nftables.service
     dest: /etc/systemd/system/nftables.service
+    owner: root
+    group: root
     mode: "0644"
   notify:
-    - systemctl daemon-reload
+    - tproxy daemon-reload
 
 - name: ensure /etc/nftables.d directory exists
   ansible.builtin.file:
     path: /etc/nftables.d
     state: directory
+    owner: root
+    group: root
     mode: "0755"
 
 - name: template tproxy core nft rules on remote
   ansible.builtin.template:
     src: etc/nftables.d/ansible_tproxy.nft.j2
     dest: /etc/nftables.d/ansible_tproxy.nft
+    owner: root
+    group: root
     mode: "0644"
   notify:
-    - systemctl restart nftables.service
+    - tproxy restart nftables.service
 
 - name: template nftables.conf on remote
   ansible.builtin.template:
     src: etc/nftables.conf.j2
     dest: /etc/nftables.conf
+    owner: root
+    group: root
     mode: "0644"
   notify:
-    - systemctl restart nftables.service
+    - tproxy restart nftables.service
 
-- name: ensure nftables.service enabled
+- name: ensure nftables.service enabled and started
+  when: not (ansible_check_mode and (_tproxy_pkg is ansible.builtin.changed))
   ansible.builtin.systemd_service:
     name: nftables.service
     enabled: true
+    state: started
     daemon_reload: true

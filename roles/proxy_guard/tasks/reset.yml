@@ -8,4 +8,4 @@
     path: /etc/nftables.d/ansible_proxy_guard.nft
     state: absent
   notify:
-    - systemctl restart nftables.service
+    - proxy_guard restart nftables.service

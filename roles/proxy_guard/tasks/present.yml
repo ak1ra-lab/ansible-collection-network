@@ -8,12 +8,15 @@
   ansible.builtin.package:
     name: nftables
     state: present
+  register: _proxy_guard_pkg
 
 - name: ensure /etc/nftables.d directory exists
   when: proxy_guard_enabled | ansible.builtin.bool
   ansible.builtin.file:
     path: /etc/nftables.d
     state: directory
+    owner: root
+    group: root
     mode: "0755"
 
 - name: template proxy guard nft rules on remote
@@ -21,9 +24,11 @@
   ansible.builtin.template:
     src: etc/nftables.d/ansible_proxy_guard.nft.j2
     dest: /etc/nftables.d/ansible_proxy_guard.nft
+    owner: root
+    group: root
     mode: "0644"
   notify:
-    - systemctl restart nftables.service
+    - proxy_guard restart nftables.service
 
 - name: remove proxy guard nft ruleset file when the master switch is off
   when: not (proxy_guard_enabled | ansible.builtin.bool)
@@ -31,10 +36,13 @@
     path: /etc/nftables.d/ansible_proxy_guard.nft
     state: absent
   notify:
-    - systemctl restart nftables.service
+    - proxy_guard restart nftables.service
 
-- name: ensure nftables.service enabled
-  when: proxy_guard_enabled | ansible.builtin.bool
+- name: ensure nftables.service enabled and started
+  when:
+    - proxy_guard_enabled | ansible.builtin.bool
+    - not (ansible_check_mode and (_proxy_guard_pkg is ansible.builtin.changed))
   ansible.builtin.systemd_service:
     name: nftables.service
     enabled: true
+    state: started

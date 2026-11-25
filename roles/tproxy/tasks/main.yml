@@ -2,6 +2,16 @@
 # tasks file for ak1ra_lab.network.tproxy
 # Dispatcher: validation first, then branch on tproxy_state.
 
+- name: gather minimal network and kernel facts when missing
+  when:
+    - tproxy_state == 'present'
+    - ansible_facts['kernel'] is not defined or ansible_facts['default_ipv4'] is not defined
+  ansible.builtin.setup:
+    gather_subset:
+      - "!all"
+      - min
+      - network
+
 - name: validate contract variables
   ansible.builtin.import_tasks: validation.yml
 

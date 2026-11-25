@@ -1,0 +1,14 @@
+---
+# vars file for ak1ra_lab.network.tproxy
+# Role-internal constants and derived flags (do not override).
+
+tproxy_mode_available:
+  - local
+  - gateway
+
+tproxy_state_available:
+  - present
+  - absent
+
+_tproxy_enable_ip_forward: "{{ tproxy_mode == 'gateway' }}"
+_tproxy_enable_routing: "{{ tproxy_mode in ['local', 'gateway'] }}"
