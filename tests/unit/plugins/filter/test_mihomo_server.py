@@ -25,13 +25,22 @@ from ansible_collections.ak1ra_lab.network.plugins.filter.mihomo_providers impor
     mihomo_selfhost_proxies,
 )
 from ansible_collections.ak1ra_lab.network.plugins.filter.mihomo_server import (
+    FilterModule,
     mihomo_server_client_proxies,
     mihomo_server_config,
 )
+from ansible_collections.ak1ra_lab.network.plugins.filter.pretty_yaml import to_pretty_yaml
 
 CERT = "/etc/mihomo/tls/fullchain.pem"
 KEY = "/etc/mihomo/tls/privkey.pem"
 UUID_A = "11111111-1111-1111-1111-111111111111"
+
+
+def test_registered_filters() -> None:
+    assert set(FilterModule().filters()) == {
+        "mihomo_server_config",
+        "mihomo_server_client_proxies",
+    }
 
 
 def server_spec(**overrides: Any) -> dict[str, Any]:
@@ -938,3 +947,58 @@ def test_generated_nodes_carry_the_client_naming_tokens() -> None:
         assert "-US-" in proxy["name"]
     validated = mihomo_selfhost_proxies({"proxies": proxies, "selfhost_pattern": "selfhost|自建"})
     assert validated["proxies"] == proxies
+
+
+def test_anytls_jls_multi_user_alpn_lists_are_independent() -> None:
+    result = client_config(
+        anytls_security_mode="jls",
+        anytls_users=[
+            {"name": "alice", "password": "pw1"},
+            {"name": "bob", "password": "pw2"},
+        ],
+        anytls_jls_users=[
+            {"name": "alice", "password": "jls1"},
+            {"name": "bob", "password": "jls2"},
+        ],
+    )
+    anytls_nodes = [proxy for proxy in result["proxies"] if proxy["type"] == "anytls"]
+    assert len(anytls_nodes) == 2
+    assert anytls_nodes[0]["alpn"] is not anytls_nodes[1]["alpn"]
+    dumped = to_pretty_yaml(result)
+    assert "&id" not in dumped
+    assert "*id" not in dumped
+
+
+@pytest.mark.parametrize("dest", ["www.microsoft.com:0", "www.microsoft.com:70000", "::1:443", "www.microsoft.com"])
+def test_vless_reality_dest_validates_host_and_port(dest: str) -> None:
+    with pytest.raises(AnsibleFilterError, match="vless_reality_dest"):
+        mihomo_server_config(reality_protocols(vless_reality_dest=dest))
+
+
+def test_client_proxies_validate_alpn_method_and_obfs_password() -> None:
+    with pytest.raises(AnsibleFilterError, match="alpn must be a non-empty list"):
+        client_config(alpn=[])
+    with pytest.raises(AnsibleFilterError, match="shadowsocks_method"):
+        client_config(shadowsocks_method="   ")
+    with pytest.raises(AnsibleFilterError, match="hysteria2_obfs_password"):
+        client_config(hysteria2_obfs_enabled=True, hysteria2_obfs_password="")
+
+
+def test_user_names_strip_surrounding_whitespace() -> None:
+    config = mihomo_server_config(
+        server_spec(
+            enable_trojan=True,
+            trojan_users=[{"name": " alice ", "password": "pw"}],
+        )
+    )
+    assert config["listeners"][0]["users"] == [{"username": "alice", "password": "pw"}]
+    with pytest.raises(AnsibleFilterError, match="duplicates user name"):
+        mihomo_server_config(
+            server_spec(
+                enable_trojan=True,
+                trojan_users=[
+                    {"name": "alice", "password": "pw1"},
+                    {"name": " alice ", "password": "pw2"},
+                ],
+            )
+        )

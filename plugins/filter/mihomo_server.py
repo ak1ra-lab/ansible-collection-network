@@ -37,6 +37,7 @@ from __future__ import annotations
 
 import ipaddress
 import re
+from dataclasses import dataclass
 from typing import Any, NoReturn
 
 from ansible.errors import AnsibleFilterError
@@ -110,25 +111,90 @@ LISTENER_TAGS = {
     "anytls": "anytls-in",
     "proxy": "proxy-in",
 }
-CLIENT_PROTO_TAGS = {
-    "trojan": "trojan",
-    "hysteria2": "hy2",
-    "vless": "vless",
-    "tuic": "tuic",
-    "anytls": "anytls",
-    "proxy": "proxy",
-}
 ANYTLS_SECURITY_MODES = ("certificate", "jls")
+
+_BASE_DEFAULTS: dict[str, Any] = {
+    "log_level": "warning",
+    "listen": "0.0.0.0",
+    "enable_shadowsocks": True,
+    "shadowsocks_port": 9442,
+    "shadowsocks_method": "2022-blake3-aes-128-gcm",
+    "shadowsocks_password": "",
+    "enable_trojan": False,
+    "trojan_port": 9443,
+    "trojan_users": [],
+    "enable_hysteria2": True,
+    "hysteria2_port": 9444,
+    "hysteria2_users": [],
+    "hysteria2_up_mbps": 0,
+    "hysteria2_down_mbps": 0,
+    "hysteria2_obfs_enabled": False,
+    "hysteria2_obfs_password": "",
+    "hysteria2_masquerade_enabled": True,
+    "hysteria2_masquerade_url": "https://www.bing.com",
+    "enable_vless": True,
+    "vless_port": 9445,
+    "vless_users": [],
+    "vless_flow": "xtls-rprx-vision",
+    "vless_reality_enabled": True,
+    "vless_reality_dest": "www.debian.org:443",
+    "vless_reality_private_key": "",
+    "vless_reality_public_key": "",
+    "vless_reality_short_id": "",
+    "vless_reality_server_names": [],
+    "vless_reality_client_fingerprint": "chrome",
+    "vless_reality_support_x25519mlkem768": False,
+    "enable_tuic": False,
+    "tuic_port": 9446,
+    "tuic_users": [],
+    "tuic_congestion_control": "bbr",
+    "enable_anytls": True,
+    "anytls_port": 9447,
+    "anytls_users": [],
+    "anytls_security_mode": "certificate",
+    "anytls_jls_dest": "www.debian.org:443",
+    "anytls_jls_sni": "",
+    "anytls_jls_alpn": ["h2", "http/1.1"],
+    "anytls_jls_users": [],
+    "anytls_jls_rate_limit": 0,
+    "anytls_padding_scheme": "",
+    "anytls_client_fingerprint": "chrome",
+    "anytls_idle_session_check_interval": 30,
+    "anytls_idle_session_timeout": 30,
+    "anytls_min_idle_session": 0,
+    "enable_proxy": False,
+    "proxy_type": "socks",
+    "proxy_port": 9448,
+    "proxy_udp": False,
+    "proxy_users": [],
+    "proxy_tls": True,
+    "tls_certificate_path": "",
+    "tls_key_path": "",
+    "external_controller": "",
+    "external_controller_secret": "",
+    "alpn": ["h3"],
+    "extra_listeners": [],
+}
+
+
+@dataclass(frozen=True)
+class _JlsSettings:
+    dest: str
+    sni: str
+    alpn: list[str]
+    users: list[dict[str, Any]]
+    rate_limit: int
 
 
 def _fail(message: str) -> NoReturn:
     raise AnsibleFilterError(f"mihomo_server: {message}")
 
 
-def _populate(config: Any, **defaults: Any) -> dict[str, Any]:
+def _populate(config: Any, **overrides: Any) -> dict[str, Any]:
     if not isinstance(config, dict):
         _fail(f"expected a mapping of server options, got {type(config).__name__}")
-    merged = dict(defaults)
+    merged = {key: list(value) if isinstance(value, list) else value for key, value in _BASE_DEFAULTS.items()}
+    merged.update(overrides)
     merged.update(config)
     return merged
 
@@ -147,6 +213,13 @@ def _enabled(config: dict[str, Any]) -> list[str]:
     return enabled
 
 
+def _alpn(config: dict[str, Any]) -> list[str]:
+    alpn = config["alpn"]
+    if not isinstance(alpn, list) or not alpn:
+        _fail("alpn must be a non-empty list of protocol names")
+    return list(alpn)
+
+
 def _validate_port(config: dict[str, Any], protocol: str) -> None:
     port = config[f"{protocol}_port"]
     if not isinstance(port, int) or isinstance(port, bool) or not 1 <= port <= 65535:
@@ -160,11 +233,27 @@ def _int_at_least(config: dict[str, Any], key: str, minimum: int) -> int:
     return value
 
 
-def _reality_dest(config: dict[str, Any]) -> str:
-    dest = str(config["vless_reality_dest"]).strip()
-    if not re.fullmatch(r".+:[0-9]+", dest):
-        _fail(f"vless_reality_dest must be host:port, got {dest!r}")
-    return dest
+def _split_host_port(value: str, key: str) -> tuple[str, int]:
+    host, separator, port_text = value.rpartition(":")
+    if not separator or not port_text.isdigit():
+        _fail(f"{key} must be host:port, got {value!r}")
+    if host.startswith("[") and host.endswith("]"):
+        host = host[1:-1]
+    elif ":" in host:
+        _fail(f"{key} must bracket IPv6 addresses as [addr]:port, got {value!r}")
+    port = int(port_text)
+    if not host or not 1 <= port <= 65535:
+        _fail(f"{key} must be host:port with a port in 1..65535, got {value!r}")
+    return host, port
+
+
+def _reality_dest(config: dict[str, Any]) -> tuple[str, str]:
+    raw = config["vless_reality_dest"]
+    if not isinstance(raw, str):
+        _fail(f"vless_reality_dest must be a string, got {type(raw).__name__}")
+    dest = raw.strip()
+    host, _port = _split_host_port(dest, "vless_reality_dest")
+    return dest, host
 
 
 def _reality_short_id(config: dict[str, Any]) -> str:
@@ -174,7 +263,7 @@ def _reality_short_id(config: dict[str, Any]) -> str:
     return short_id
 
 
-def _reality_server_names(config: dict[str, Any]) -> list[str]:
+def _reality_server_names(config: dict[str, Any], dest_host: str) -> list[str]:
     names = config["vless_reality_server_names"]
     if not isinstance(names, list):
         _fail("vless_reality_server_names must be a list")
@@ -186,28 +275,15 @@ def _reality_server_names(config: dict[str, Any]) -> list[str]:
         if any(char.isspace() for char in value):
             _fail(f"vless_reality_server_names[{index}] must not contain whitespace, got {value!r}")
         cleaned.append(value)
-    if cleaned:
-        return cleaned
-    host = _reality_dest(config).rsplit(":", 1)[0].strip().strip("[]")
-    if not host:
-        _fail("vless_reality_dest must include a host before the port")
-    return [host]
+    return cleaned or [dest_host]
 
 
-def _validate_vless_reality(config: dict[str, Any]) -> None:
-    if not _truthy(config["vless_reality_enabled"]) or not _truthy(config["enable_vless"]):
-        return
-    _reality_dest(config)
-    _reality_short_id(config)
-    _reality_server_names(config)
-    if not str(config["vless_reality_private_key"]).strip():
-        _fail("vless_reality_private_key must not be empty (generated by the role)")
-
-
-def _anytls_security_mode(config: dict[str, Any]) -> str:
+def _anytls_security_mode(config: dict[str, Any], enabled: list[str]) -> str:
     mode = str(config["anytls_security_mode"]).strip().lower()
     if mode not in ANYTLS_SECURITY_MODES:
         _fail(f"anytls_security_mode must be one of {', '.join(ANYTLS_SECURITY_MODES)}, got {mode!r}")
+    if "anytls" not in enabled and mode != "certificate":
+        _fail("anytls_security_mode is jls but enable_anytls is false")
     return mode
 
 
@@ -218,15 +294,14 @@ def _proxy_type(config: dict[str, Any]) -> str:
     return proxy_type
 
 
-def _validate_tls(config: dict[str, Any], enabled: list[str]) -> None:
+def _validate_tls(config: dict[str, Any], enabled: list[str], anytls_mode: str) -> None:
     reality = _truthy(config["vless_reality_enabled"])
-    anytls_jls = "anytls" in enabled and _anytls_security_mode(config) == "jls"
     needs_tls = [
         name
         for name in enabled
         if name in TLS_PROTOCOLS
         and not (name == "vless" and reality)
-        and not (name == "anytls" and anytls_jls)
+        and not (name == "anytls" and anytls_mode == "jls")
         and not (name == "proxy" and not _truthy(config["proxy_tls"]))
     ]
     if not needs_tls:
@@ -245,29 +320,51 @@ def _validate_tls(config: dict[str, Any], enabled: list[str]) -> None:
         )
 
 
-def _users(config: dict[str, Any], protocol: str) -> list[dict[str, Any]]:
-    users = config[f"{protocol}_users"]
+def _validate_user_list(
+    users: Any,
+    key: str,
+    *,
+    empty_context: str,
+    require_password: bool = False,
+    require_uuid: bool = False,
+) -> list[dict[str, Any]]:
     if not isinstance(users, list) or not users:
-        _fail(f"{protocol}_users must be a non-empty list when {protocol} is enabled")
+        _fail(f"{key} must be a non-empty list {empty_context}")
     seen: set[str] = set()
+    normalized: list[dict[str, Any]] = []
     for index, user in enumerate(users):
         if not isinstance(user, dict):
-            _fail(f"{protocol}_users[{index}] must be a mapping")
-        name = user.get("name")
-        if not isinstance(name, str) or not name.strip():
-            _fail(f"{protocol}_users[{index}] requires a non-empty 'name'")
+            _fail(f"{key}[{index}] must be a mapping")
+        raw_name = user.get("name")
+        if not isinstance(raw_name, str) or not raw_name.strip():
+            _fail(f"{key}[{index}] requires a non-empty 'name'")
+        name = raw_name.strip()
         if name in seen:
-            _fail(f"{protocol}_users[{index}] duplicates user name {name!r}")
+            _fail(f"{key}[{index}] duplicates user name {name!r}")
         seen.add(name)
-        if protocol in PASSWORD_PROTOCOLS:
+        entry: dict[str, Any] = {"name": name}
+        if require_password:
             password = user.get("password")
             if not isinstance(password, str) or not password.strip():
-                _fail(f"{protocol}_users[{index}] requires a non-empty 'password'")
-        if protocol in UUID_PROTOCOLS:
+                _fail(f"{key}[{index}] requires a non-empty 'password'")
+            entry["password"] = password
+        if require_uuid:
             uuid = user.get("uuid")
             if not isinstance(uuid, str) or not uuid.strip():
-                _fail(f"{protocol}_users[{index}] requires a non-empty 'uuid'")
-    return users
+                _fail(f"{key}[{index}] requires a non-empty 'uuid'")
+            entry["uuid"] = uuid.strip()
+        normalized.append(entry)
+    return normalized
+
+
+def _users(config: dict[str, Any], protocol: str) -> list[dict[str, Any]]:
+    return _validate_user_list(
+        config[f"{protocol}_users"],
+        f"{protocol}_users",
+        empty_context=f"when {protocol} is enabled",
+        require_password=protocol in PASSWORD_PROTOCOLS,
+        require_uuid=protocol in UUID_PROTOCOLS,
+    )
 
 
 def _tls_fields(config: dict[str, Any]) -> dict[str, Any]:
@@ -277,35 +374,17 @@ def _tls_fields(config: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _split_host_port(value: str, key: str) -> tuple[str, int]:
-    host, separator, port_text = value.rpartition(":")
-    if not separator or not port_text.isdigit():
-        _fail(f"{key} must be host:port, got {value!r}")
-    if host.startswith("[") and host.endswith("]"):
-        host = host[1:-1]
-    elif ":" in host:
-        _fail(f"{key} must bracket IPv6 addresses as [addr]:port, got {value!r}")
-    port = int(port_text)
-    if not host or not 1 <= port <= 65535:
-        _fail(f"{key} must be host:port with a port in 1..65535, got {value!r}")
-    return host, port
+def _jls_settings(config: dict[str, Any], anytls_users: list[dict[str, Any]]) -> _JlsSettings:
+    raw_dest = config["anytls_jls_dest"]
+    if not isinstance(raw_dest, str):
+        _fail(f"anytls_jls_dest must be a string, got {type(raw_dest).__name__}")
+    dest = raw_dest.strip()
+    dest_host, _port = _split_host_port(dest, "anytls_jls_dest")
 
-
-def _jls_dest(config: dict[str, Any]) -> str:
-    dest = config["anytls_jls_dest"]
-    if not isinstance(dest, str):
-        _fail(f"anytls_jls_dest must be a string, got {type(dest).__name__}")
-    dest = dest.strip()
-    _split_host_port(dest, "anytls_jls_dest")
-    return dest
-
-
-def _jls_sni(config: dict[str, Any]) -> str:
-    dest_host = _split_host_port(_jls_dest(config), "anytls_jls_dest")[0]
-    sni = config["anytls_jls_sni"]
-    if not isinstance(sni, str):
-        _fail(f"anytls_jls_sni must be a string, got {type(sni).__name__}")
-    sni = sni.strip() or dest_host
+    raw_sni = config["anytls_jls_sni"]
+    if not isinstance(raw_sni, str):
+        _fail(f"anytls_jls_sni must be a string, got {type(raw_sni).__name__}")
+    sni = raw_sni.strip() or dest_host
     if any(char.isspace() for char in sni) or ":" in sni:
         _fail(f"anytls_jls_sni must be a DNS name without whitespace or port, got {sni!r}")
     try:
@@ -317,67 +396,34 @@ def _jls_sni(config: dict[str, Any]) -> str:
             "anytls_jls_sni must be a DNS name, not an IP address; set "
             "anytls_jls_sni explicitly when anytls_jls_dest uses an IP host"
         )
-    return sni
 
-
-def _jls_alpn(config: dict[str, Any]) -> list[str]:
-    alpn = config["anytls_jls_alpn"]
-    if not isinstance(alpn, list) or not alpn:
+    raw_alpn = config["anytls_jls_alpn"]
+    if not isinstance(raw_alpn, list) or not raw_alpn:
         _fail("anytls_jls_alpn must be a non-empty list of protocol names")
-    cleaned: list[str] = []
-    for index, value in enumerate(alpn):
+    alpn: list[str] = []
+    for index, value in enumerate(raw_alpn):
         if not isinstance(value, str) or not value.strip():
             _fail(f"anytls_jls_alpn[{index}] must be a non-empty string")
-        value = value.strip()
-        if any(char.isspace() for char in value):
-            _fail(f"anytls_jls_alpn[{index}] must not contain whitespace, got {value!r}")
-        cleaned.append(value)
-    return cleaned
+        cleaned = value.strip()
+        if any(char.isspace() for char in cleaned):
+            _fail(f"anytls_jls_alpn[{index}] must not contain whitespace, got {cleaned!r}")
+        alpn.append(cleaned)
 
-
-def _jls_users(config: dict[str, Any]) -> list[dict[str, Any]]:
-    users = config["anytls_jls_users"]
-    if not isinstance(users, list) or not users:
-        _fail("anytls_jls_users must be a non-empty list when anytls_security_mode is jls")
-    seen: set[str] = set()
-    for index, user in enumerate(users):
-        if not isinstance(user, dict):
-            _fail(f"anytls_jls_users[{index}] must be a mapping")
-        name = user.get("name")
-        if not isinstance(name, str) or not name.strip():
-            _fail(f"anytls_jls_users[{index}] requires a non-empty 'name'")
-        if name in seen:
-            _fail(f"anytls_jls_users[{index}] duplicates user name {name!r}")
-        seen.add(name)
-        password = user.get("password")
-        if not isinstance(password, str) or not password.strip():
-            _fail(f"anytls_jls_users[{index}] requires a non-empty 'password'")
-    return users
-
-
-def _validate_anytls_jls(config: dict[str, Any]) -> None:
-    _jls_dest(config)
-    _jls_sni(config)
-    _jls_alpn(config)
-    jls_names = {user["name"] for user in _jls_users(config)}
-    missing = [user["name"] for user in _users(config, "anytls") if user["name"] not in jls_names]
+    jls_users = _validate_user_list(
+        config["anytls_jls_users"],
+        "anytls_jls_users",
+        empty_context="when anytls_security_mode is jls",
+        require_password=True,
+    )
+    jls_names = {user["name"] for user in jls_users}
+    missing = [user["name"] for user in anytls_users if user["name"] not in jls_names]
     if missing:
         _fail(
             "anytls_security_mode is jls but anytls_jls_users has no credential for "
             f"AnyTLS user(s): {', '.join(missing)}"
         )
-    _int_at_least(config, "anytls_jls_rate_limit", 0)
-
-
-def _validate_anytls(config: dict[str, Any]) -> str:
-    mode = _anytls_security_mode(config)
-    if not _truthy(config["enable_anytls"]):
-        if mode != "certificate":
-            _fail("anytls_security_mode is jls but enable_anytls is false")
-        return mode
-    if mode == "jls":
-        _validate_anytls_jls(config)
-    return mode
+    rate_limit = _int_at_least(config, "anytls_jls_rate_limit", 0)
+    return _JlsSettings(dest=dest, sni=sni, alpn=alpn, users=jls_users, rate_limit=rate_limit)
 
 
 def _padding_scheme(config: dict[str, Any]) -> str:
@@ -435,6 +481,23 @@ def _padding_scheme(config: dict[str, Any]) -> str:
     return "\n".join(canonical)
 
 
+def _shadowsocks_credentials(config: dict[str, Any]) -> tuple[str, str]:
+    method = str(config["shadowsocks_method"]).strip()
+    password = str(config["shadowsocks_password"]).strip()
+    if not method:
+        _fail("shadowsocks_method must not be empty")
+    if not password:
+        _fail("shadowsocks_password must not be empty (auto-generated by the role)")
+    return method, password
+
+
+def _hysteria2_obfs_password(config: dict[str, Any]) -> str:
+    password = str(config["hysteria2_obfs_password"]).strip()
+    if not password:
+        _fail("hysteria2_obfs_enabled requires a non-empty hysteria2_obfs_password (auto-generated by the role)")
+    return password
+
+
 def _validate_ports_unique(config: dict[str, Any], enabled: list[str]) -> None:
     ports: dict[int, str] = {}
     for protocol in enabled:
@@ -460,165 +523,169 @@ def _validate_ports_unique(config: dict[str, Any], enabled: list[str]) -> None:
         ports[port] = f"extra_listeners[{index}]"
 
 
-def _build_listeners(config: dict[str, Any]) -> list[dict[str, Any]]:
-    enabled = _enabled(config)
+def _shadowsocks_listener(config: dict[str, Any]) -> dict[str, Any]:
+    method, password = _shadowsocks_credentials(config)
+    return {
+        "name": LISTENER_TAGS["shadowsocks"],
+        "type": "shadowsocks",
+        "listen": config["listen"],
+        "port": config["shadowsocks_port"],
+        "cipher": method,
+        "password": password,
+        "udp": True,
+    }
+
+
+def _trojan_listener(config: dict[str, Any]) -> dict[str, Any]:
+    users = [{"username": user["name"], "password": user["password"]} for user in _users(config, "trojan")]
+    return {
+        "name": LISTENER_TAGS["trojan"],
+        "type": "trojan",
+        "listen": config["listen"],
+        "port": config["trojan_port"],
+        "users": users,
+        **_tls_fields(config),
+    }
+
+
+def _hysteria2_listener(config: dict[str, Any], alpn: list[str]) -> dict[str, Any]:
+    listener: dict[str, Any] = {
+        "name": LISTENER_TAGS["hysteria2"],
+        "type": "hysteria2",
+        "listen": config["listen"],
+        "port": config["hysteria2_port"],
+        "users": {user["name"]: user["password"] for user in _users(config, "hysteria2")},
+    }
+    up = config["hysteria2_up_mbps"]
+    down = config["hysteria2_down_mbps"]
+    if up or down:
+        listener["up"] = up
+        listener["down"] = down
+        listener["ignore-client-bandwidth"] = False
+    if _truthy(config["hysteria2_obfs_enabled"]):
+        listener["obfs"] = "salamander"
+        listener["obfs-password"] = _hysteria2_obfs_password(config)
+    if _truthy(config["hysteria2_masquerade_enabled"]):
+        listener["masquerade"] = config["hysteria2_masquerade_url"]
+    listener["alpn"] = list(alpn)
+    listener.update(_tls_fields(config))
+    return listener
+
+
+def _vless_listener(config: dict[str, Any]) -> dict[str, Any]:
+    flow = str(config["vless_flow"]).strip()
+    users: list[dict[str, Any]] = []
+    for user in _users(config, "vless"):
+        entry = {"username": user["name"], "uuid": user["uuid"]}
+        if flow:
+            entry["flow"] = flow
+        users.append(entry)
+    listener: dict[str, Any] = {
+        "name": LISTENER_TAGS["vless"],
+        "type": "vless",
+        "listen": config["listen"],
+        "port": config["vless_port"],
+        "users": users,
+    }
+    if _truthy(config["vless_reality_enabled"]):
+        dest, dest_host = _reality_dest(config)
+        short_id = _reality_short_id(config)
+        server_names = _reality_server_names(config, dest_host)
+        private_key = str(config["vless_reality_private_key"]).strip()
+        if not private_key:
+            _fail("vless_reality_private_key must not be empty (generated by the role)")
+        listener["reality-config"] = {
+            "dest": dest,
+            "private-key": private_key,
+            "short-id": [short_id],
+            "server-names": server_names,
+        }
+    else:
+        listener.update(_tls_fields(config))
+    return listener
+
+
+def _tuic_listener(config: dict[str, Any], alpn: list[str]) -> dict[str, Any]:
+    return {
+        "name": LISTENER_TAGS["tuic"],
+        "type": "tuic",
+        "listen": config["listen"],
+        "port": config["tuic_port"],
+        "users": {user["uuid"]: user["password"] for user in _users(config, "tuic")},
+        "congestion-controller": config["tuic_congestion_control"],
+        "alpn": list(alpn),
+        **_tls_fields(config),
+    }
+
+
+def _anytls_listener(config: dict[str, Any], mode: str) -> dict[str, Any]:
+    users = _users(config, "anytls")
+    listener: dict[str, Any] = {
+        "name": LISTENER_TAGS["anytls"],
+        "type": "anytls",
+        "listen": config["listen"],
+        "port": config["anytls_port"],
+        "users": {user["name"]: user["password"] for user in users},
+    }
+    if mode == "jls":
+        jls = _jls_settings(config, users)
+        jls_config: dict[str, Any] = {
+            "enable": True,
+            "users": [{"username": user["name"], "password": user["password"]} for user in jls.users],
+            "dest": jls.dest,
+            "sni": jls.sni,
+            "alpn": list(jls.alpn),
+        }
+        if jls.rate_limit:
+            jls_config["rate-limit"] = jls.rate_limit
+        listener["jls-config"] = jls_config
+    else:
+        listener.update(_tls_fields(config))
+    padding_scheme = _padding_scheme(config)
+    if padding_scheme:
+        listener["padding-scheme"] = padding_scheme
+    return listener
+
+
+def _proxy_listener(config: dict[str, Any]) -> dict[str, Any]:
+    proxy_type = _proxy_type(config)
+    listener: dict[str, Any] = {
+        "name": LISTENER_TAGS["proxy"],
+        "type": proxy_type,
+        "listen": config["listen"],
+        "port": config["proxy_port"],
+        "users": [{"username": user["name"], "password": user["password"]} for user in _users(config, "proxy")],
+    }
+    if proxy_type in ("socks", "mixed"):
+        listener["udp"] = _truthy(config["proxy_udp"])
+    if _truthy(config["proxy_tls"]):
+        listener.update(_tls_fields(config))
+    return listener
+
+
+def _build_listeners(
+    config: dict[str, Any], enabled: list[str], anytls_mode: str, alpn: list[str]
+) -> list[dict[str, Any]]:
     _validate_ports_unique(config, enabled)
 
-    listeners: list[dict[str, Any]] = []
+    builders = {
+        "shadowsocks": lambda: _shadowsocks_listener(config),
+        "trojan": lambda: _trojan_listener(config),
+        "hysteria2": lambda: _hysteria2_listener(config, alpn),
+        "vless": lambda: _vless_listener(config),
+        "tuic": lambda: _tuic_listener(config, alpn),
+        "anytls": lambda: _anytls_listener(config, anytls_mode),
+        "proxy": lambda: _proxy_listener(config),
+    }
+    listeners = [builders[protocol]() for protocol in enabled]
 
-    if "shadowsocks" in enabled:
-        method = str(config["shadowsocks_method"]).strip()
-        password = str(config["shadowsocks_password"]).strip()
-        if not method:
-            _fail("shadowsocks_method must not be empty")
-        if not password:
-            _fail("shadowsocks_password must not be empty (auto-generated by the role)")
-        listeners.append(
-            {
-                "name": LISTENER_TAGS["shadowsocks"],
-                "type": "shadowsocks",
-                "listen": config["listen"],
-                "port": config["shadowsocks_port"],
-                "cipher": method,
-                "password": password,
-                "udp": True,
-            }
-        )
-
-    if "trojan" in enabled:
-        users = [{"username": user["name"], "password": user["password"]} for user in _users(config, "trojan")]
-        listeners.append(
-            {
-                "name": LISTENER_TAGS["trojan"],
-                "type": "trojan",
-                "listen": config["listen"],
-                "port": config["trojan_port"],
-                "users": users,
-                **_tls_fields(config),
-            }
-        )
-
-    if "hysteria2" in enabled:
-        listener: dict[str, Any] = {
-            "name": LISTENER_TAGS["hysteria2"],
-            "type": "hysteria2",
-            "listen": config["listen"],
-            "port": config["hysteria2_port"],
-            "users": {user["name"]: user["password"] for user in _users(config, "hysteria2")},
-        }
-        up = config["hysteria2_up_mbps"]
-        down = config["hysteria2_down_mbps"]
-        if up or down:
-            listener["up"] = up
-            listener["down"] = down
-            listener["ignore-client-bandwidth"] = False
-        if _truthy(config["hysteria2_obfs_enabled"]):
-            obfs_password = str(config["hysteria2_obfs_password"]).strip()
-            if not obfs_password:
-                _fail(
-                    "hysteria2_obfs_enabled requires a non-empty hysteria2_obfs_password (auto-generated by the role)"
-                )
-            listener["obfs"] = "salamander"
-            listener["obfs-password"] = obfs_password
-        if _truthy(config["hysteria2_masquerade_enabled"]):
-            listener["masquerade"] = config["hysteria2_masquerade_url"]
-        listener["alpn"] = list(config["alpn"])
-        listener.update(_tls_fields(config))
-        listeners.append(listener)
-
-    if "vless" in enabled:
-        flow = str(config["vless_flow"]).strip()
-        users: list[dict[str, Any]] = []
-        for user in _users(config, "vless"):
-            entry = {"username": user["name"], "uuid": user["uuid"]}
-            if flow:
-                entry["flow"] = flow
-            users.append(entry)
-        listener = {
-            "name": LISTENER_TAGS["vless"],
-            "type": "vless",
-            "listen": config["listen"],
-            "port": config["vless_port"],
-            "users": users,
-        }
-        if _truthy(config["vless_reality_enabled"]):
-            listener["reality-config"] = {
-                "dest": _reality_dest(config),
-                "private-key": str(config["vless_reality_private_key"]).strip(),
-                "short-id": [_reality_short_id(config)],
-                "server-names": _reality_server_names(config),
-            }
-        else:
-            listener.update(_tls_fields(config))
-        listeners.append(listener)
-
-    if "tuic" in enabled:
-        listeners.append(
-            {
-                "name": LISTENER_TAGS["tuic"],
-                "type": "tuic",
-                "listen": config["listen"],
-                "port": config["tuic_port"],
-                "users": {user["uuid"]: user["password"] for user in _users(config, "tuic")},
-                "congestion-controller": config["tuic_congestion_control"],
-                "alpn": list(config["alpn"]),
-                **_tls_fields(config),
-            }
-        )
-
-    if "anytls" in enabled:
-        mode = _validate_anytls(config)
-        listener = {
-            "name": LISTENER_TAGS["anytls"],
-            "type": "anytls",
-            "listen": config["listen"],
-            "port": config["anytls_port"],
-            "users": {user["name"]: user["password"] for user in _users(config, "anytls")},
-        }
-        if mode == "jls":
-            jls_config: dict[str, Any] = {
-                "enable": True,
-                "users": [{"username": user["name"], "password": user["password"]} for user in _jls_users(config)],
-                "dest": _jls_dest(config),
-                "sni": _jls_sni(config),
-                "alpn": _jls_alpn(config),
-            }
-            rate_limit = _int_at_least(config, "anytls_jls_rate_limit", 0)
-            if rate_limit:
-                jls_config["rate-limit"] = rate_limit
-            listener["jls-config"] = jls_config
-        else:
-            listener.update(_tls_fields(config))
-        padding_scheme = _padding_scheme(config)
-        if padding_scheme:
-            listener["padding-scheme"] = padding_scheme
-        listeners.append(listener)
-
-    if "proxy" in enabled:
-        proxy_type = _proxy_type(config)
-        listener = {
-            "name": LISTENER_TAGS["proxy"],
-            "type": proxy_type,
-            "listen": config["listen"],
-            "port": config["proxy_port"],
-            "users": [{"username": user["name"], "password": user["password"]} for user in _users(config, "proxy")],
-        }
-        if proxy_type in ("socks", "mixed"):
-            listener["udp"] = _truthy(config["proxy_udp"])
-        if _truthy(config["proxy_tls"]):
-            listener.update(_tls_fields(config))
-        listeners.append(listener)
-
-    extra = config["extra_listeners"]
-    if not isinstance(extra, list):
-        _fail("extra_listeners must be a list of listener mappings")
-    generated_names = [listener["name"] for listener in listeners]
-    for index, listener in enumerate(extra):
+    generated_names = {listener["name"] for listener in listeners}
+    for index, listener in enumerate(config["extra_listeners"]):
         if not isinstance(listener, dict) or "name" not in listener or "type" not in listener:
             _fail(f"extra_listeners[{index}] requires 'name' and 'type'")
         if listener["name"] in generated_names:
             _fail(f"extra_listeners[{index}] name {listener['name']!r} is already used")
-        generated_names.append(listener["name"])
+        generated_names.add(listener["name"])
         listeners.append(listener)
     return listeners
 
@@ -658,76 +725,14 @@ def mihomo_server_config(config: dict[str, Any] | None = None) -> dict[str, Any]
         The server configuration mapping (``log-level``, ``listeners``,
         ``rules``, optional ``external-controller``).
     """
-    c = _populate(
-        config,
-        log_level="warning",
-        listen="0.0.0.0",
-        enable_shadowsocks=True,
-        shadowsocks_port=9442,
-        shadowsocks_method="2022-blake3-aes-128-gcm",
-        shadowsocks_password="",
-        enable_trojan=False,
-        trojan_port=9443,
-        trojan_users=[],
-        enable_hysteria2=True,
-        hysteria2_port=9444,
-        hysteria2_users=[],
-        hysteria2_up_mbps=0,
-        hysteria2_down_mbps=0,
-        hysteria2_obfs_enabled=False,
-        hysteria2_obfs_password="",
-        hysteria2_masquerade_enabled=True,
-        hysteria2_masquerade_url="https://www.bing.com",
-        enable_vless=True,
-        vless_port=9445,
-        vless_users=[],
-        vless_flow="xtls-rprx-vision",
-        vless_reality_enabled=True,
-        vless_reality_dest="www.debian.org:443",
-        vless_reality_private_key="",
-        vless_reality_public_key="",
-        vless_reality_short_id="",
-        vless_reality_server_names=[],
-        vless_reality_client_fingerprint="chrome",
-        enable_tuic=False,
-        tuic_port=9446,
-        tuic_users=[],
-        tuic_congestion_control="bbr",
-        enable_anytls=True,
-        anytls_port=9447,
-        anytls_users=[],
-        anytls_security_mode="certificate",
-        anytls_jls_dest="www.debian.org:443",
-        anytls_jls_sni="",
-        anytls_jls_alpn=["h2", "http/1.1"],
-        anytls_jls_users=[],
-        anytls_jls_rate_limit=0,
-        anytls_padding_scheme="",
-        enable_proxy=False,
-        proxy_type="socks",
-        proxy_port=9448,
-        proxy_udp=False,
-        proxy_users=[],
-        proxy_tls=True,
-        tls_certificate_path="",
-        tls_key_path="",
-        external_controller="",
-        external_controller_secret="",
-        alpn=["h3"],
-        extra_listeners=[],
-    )
-
-    alpn = c["alpn"]
-    if not isinstance(alpn, list) or not alpn:
-        _fail("alpn must be a non-empty list of protocol names")
-
+    c = _populate(config)
+    alpn = _alpn(c)
     enabled = _enabled(c)
     for protocol in enabled:
         _validate_port(c, protocol)
-    _validate_vless_reality(c)
-    _validate_anytls(c)
-    _validate_tls(c, enabled)
-    listeners = _build_listeners(c)
+    anytls_mode = _anytls_security_mode(c, enabled)
+    _validate_tls(c, enabled, anytls_mode)
+    listeners = _build_listeners(c, enabled, anytls_mode, alpn)
 
     result: dict[str, Any] = {
         "log-level": c["log_level"],
@@ -739,6 +744,193 @@ def mihomo_server_config(config: dict[str, Any] | None = None) -> dict[str, Any]
     if c["external_controller_secret"]:
         result["secret"] = c["external_controller_secret"]
     return result
+
+
+def _shadowsocks_client_proxies(config: dict[str, Any], prefix: str, hostname: str) -> list[dict[str, Any]]:
+    method, password = _shadowsocks_credentials(config)
+    return [
+        {
+            "name": f"{prefix}-ss",
+            "type": "ss",
+            "server": hostname,
+            "port": config["shadowsocks_port"],
+            "cipher": method,
+            "password": password,
+            "udp": True,
+        }
+    ]
+
+
+def _trojan_client_proxies(config: dict[str, Any], prefix: str, hostname: str) -> list[dict[str, Any]]:
+    return [
+        {
+            "name": f"{prefix}-{user['name']}-trojan",
+            "type": "trojan",
+            "server": hostname,
+            "port": config["trojan_port"],
+            "password": user["password"],
+            "udp": True,
+            "sni": hostname,
+            "skip-cert-verify": False,
+        }
+        for user in _users(config, "trojan")
+    ]
+
+
+def _hysteria2_client_proxies(
+    config: dict[str, Any], prefix: str, hostname: str, alpn: list[str]
+) -> list[dict[str, Any]]:
+    obfs_enabled = _truthy(config["hysteria2_obfs_enabled"])
+    obfs_password = _hysteria2_obfs_password(config) if obfs_enabled else ""
+    proxies: list[dict[str, Any]] = []
+    for user in _users(config, "hysteria2"):
+        proxy: dict[str, Any] = {
+            "name": f"{prefix}-{user['name']}-hy2",
+            "type": "hysteria2",
+            "server": hostname,
+            "port": config["hysteria2_port"],
+            "password": user["password"],
+            "sni": hostname,
+            "skip-cert-verify": False,
+        }
+        if obfs_enabled:
+            proxy["obfs"] = "salamander"
+            proxy["obfs-password"] = obfs_password
+        proxy["alpn"] = list(alpn)
+        proxies.append(proxy)
+    return proxies
+
+
+def _vless_client_proxies(config: dict[str, Any], prefix: str, hostname: str) -> list[dict[str, Any]]:
+    flow = str(config["vless_flow"]).strip()
+    reality = _truthy(config["vless_reality_enabled"])
+    server_name = ""
+    short_id = ""
+    public_key = ""
+    fingerprint = ""
+    if reality:
+        _dest, dest_host = _reality_dest(config)
+        server_name = _reality_server_names(config, dest_host)[0]
+        short_id = _reality_short_id(config)
+        public_key = str(config["vless_reality_public_key"]).strip()
+        if not public_key:
+            _fail("vless_reality_public_key must not be empty (generated by the role)")
+        fingerprint = str(config["vless_reality_client_fingerprint"]).strip()
+        if not fingerprint:
+            _fail("vless_reality_client_fingerprint must not be empty")
+
+    proxies: list[dict[str, Any]] = []
+    for user in _users(config, "vless"):
+        proxy: dict[str, Any] = {
+            "name": f"{prefix}-{user['name']}-vless",
+            "type": "vless",
+            "server": hostname,
+            "port": config["vless_port"],
+            "uuid": user["uuid"],
+            "tls": True,
+            "udp": True,
+        }
+        if reality:
+            proxy["servername"] = server_name
+            proxy["client-fingerprint"] = fingerprint
+            reality_opts: dict[str, Any] = {
+                "public-key": public_key,
+                "short-id": short_id,
+            }
+            if _truthy(config["vless_reality_support_x25519mlkem768"]):
+                reality_opts["support-x25519mlkem768"] = True
+            proxy["reality-opts"] = reality_opts
+        else:
+            proxy["servername"] = hostname
+            proxy["skip-cert-verify"] = False
+        if flow:
+            proxy["flow"] = flow
+        proxies.append(proxy)
+    return proxies
+
+
+def _tuic_client_proxies(config: dict[str, Any], prefix: str, hostname: str, alpn: list[str]) -> list[dict[str, Any]]:
+    return [
+        {
+            "name": f"{prefix}-{user['name']}-tuic",
+            "type": "tuic",
+            "server": hostname,
+            "port": config["tuic_port"],
+            "uuid": user["uuid"],
+            "password": user["password"],
+            "congestion-controller": config["tuic_congestion_control"],
+            "udp": True,
+            "sni": hostname,
+            "skip-cert-verify": False,
+            "alpn": list(alpn),
+        }
+        for user in _users(config, "tuic")
+    ]
+
+
+def _anytls_client_proxies(config: dict[str, Any], prefix: str, hostname: str, mode: str) -> list[dict[str, Any]]:
+    fingerprint = str(config["anytls_client_fingerprint"]).strip()
+    if not fingerprint:
+        _fail("anytls_client_fingerprint must not be empty")
+    check_interval = _int_at_least(config, "anytls_idle_session_check_interval", 1)
+    timeout = _int_at_least(config, "anytls_idle_session_timeout", 1)
+    min_idle = _int_at_least(config, "anytls_min_idle_session", 0)
+    users = _users(config, "anytls")
+    jls = _jls_settings(config, users) if mode == "jls" else None
+    jls_credentials = {user["name"]: user["password"] for user in jls.users} if jls is not None else {}
+
+    proxies: list[dict[str, Any]] = []
+    for user in users:
+        proxy: dict[str, Any] = {
+            "name": f"{prefix}-{user['name']}-anytls",
+            "type": "anytls",
+            "server": hostname,
+            "port": config["anytls_port"],
+            "password": user["password"],
+            "udp": True,
+            "sni": hostname,
+            "skip-cert-verify": False,
+            "client-fingerprint": fingerprint,
+            "idle-session-check-interval": check_interval,
+            "idle-session-timeout": timeout,
+            "min-idle-session": min_idle,
+        }
+        if jls is not None:
+            proxy["sni"] = jls.sni
+            proxy["alpn"] = list(jls.alpn)
+            proxy["jls-opts"] = {
+                "username": user["name"],
+                "password": jls_credentials[user["name"]],
+            }
+        proxies.append(proxy)
+    return proxies
+
+
+def _proxy_client_proxies(config: dict[str, Any], prefix: str, hostname: str) -> list[dict[str, Any]]:
+    proxy_type = _proxy_type(config)
+    proxy_tls = _truthy(config["proxy_tls"])
+    proxy_udp = _truthy(config["proxy_udp"])
+    client_types = ("http", "socks5") if proxy_type == "mixed" else (("http",) if proxy_type == "http" else ("socks5",))
+
+    proxies: list[dict[str, Any]] = []
+    for user in _users(config, "proxy"):
+        for node_type in client_types:
+            proxy: dict[str, Any] = {
+                "name": f"{prefix}-{user['name']}-{node_type}",
+                "type": node_type,
+                "server": hostname,
+                "port": config["proxy_port"],
+                "username": user["name"],
+                "password": user["password"],
+            }
+            if node_type == "socks5":
+                proxy["udp"] = proxy_udp
+            if proxy_tls:
+                proxy["tls"] = True
+                proxy["sni"] = hostname
+                proxy["skip-cert-verify"] = False
+            proxies.append(proxy)
+    return proxies
 
 
 def mihomo_server_client_proxies(
@@ -792,59 +984,8 @@ def mihomo_server_client_proxies(
     Returns:
         ``{"proxies": [...]}`` - the ``providers/selfhost.yaml`` artifact.
     """
-    c = _populate(
-        config,
-        hostname="",
-        region="",
-        client_node_prefix="selfhost",
-        enable_shadowsocks=True,
-        shadowsocks_port=9442,
-        shadowsocks_method="2022-blake3-aes-128-gcm",
-        shadowsocks_password="",
-        enable_trojan=False,
-        trojan_port=9443,
-        trojan_users=[],
-        enable_hysteria2=True,
-        hysteria2_port=9444,
-        hysteria2_users=[],
-        hysteria2_obfs_enabled=False,
-        hysteria2_obfs_password="",
-        enable_vless=True,
-        vless_port=9445,
-        vless_users=[],
-        vless_flow="xtls-rprx-vision",
-        vless_reality_enabled=True,
-        vless_reality_dest="www.debian.org:443",
-        vless_reality_public_key="",
-        vless_reality_short_id="",
-        vless_reality_server_names=[],
-        vless_reality_client_fingerprint="chrome",
-        vless_reality_support_x25519mlkem768=False,
-        enable_tuic=False,
-        tuic_port=9446,
-        tuic_users=[],
-        tuic_congestion_control="bbr",
-        enable_anytls=True,
-        anytls_port=9447,
-        anytls_users=[],
-        anytls_security_mode="certificate",
-        anytls_jls_dest="www.debian.org:443",
-        anytls_jls_sni="",
-        anytls_jls_alpn=["h2", "http/1.1"],
-        anytls_jls_users=[],
-        anytls_jls_rate_limit=0,
-        anytls_client_fingerprint="chrome",
-        anytls_idle_session_check_interval=30,
-        anytls_idle_session_timeout=30,
-        anytls_min_idle_session=0,
-        enable_proxy=False,
-        proxy_type="socks",
-        proxy_port=9448,
-        proxy_udp=False,
-        proxy_users=[],
-        proxy_tls=True,
-        alpn=["h3"],
-    )
+    c = _populate(config, hostname="", region="", client_node_prefix="selfhost")
+    alpn = _alpn(c)
 
     hostname = str(c["hostname"]).strip()
     if not hostname:
@@ -861,185 +1002,23 @@ def mihomo_server_client_proxies(
     server_short = hostname.split(".", maxsplit=1)[0]
     prefix = f"{client_node_prefix}-{region}-{server_short}"
 
-    enabled = [name for name in PROTOCOLS if _truthy(c[f"enable_{name}"])]
-    if not enabled:
-        _fail("at least one protocol must be enabled")
+    enabled = _enabled(c)
     for protocol in enabled:
         _validate_port(c, protocol)
-    anytls_mode = _validate_anytls(c)
+    anytls_mode = _anytls_security_mode(c, enabled)
 
+    builders = {
+        "shadowsocks": lambda: _shadowsocks_client_proxies(c, prefix, hostname),
+        "trojan": lambda: _trojan_client_proxies(c, prefix, hostname),
+        "hysteria2": lambda: _hysteria2_client_proxies(c, prefix, hostname, alpn),
+        "vless": lambda: _vless_client_proxies(c, prefix, hostname),
+        "tuic": lambda: _tuic_client_proxies(c, prefix, hostname, alpn),
+        "anytls": lambda: _anytls_client_proxies(c, prefix, hostname, anytls_mode),
+        "proxy": lambda: _proxy_client_proxies(c, prefix, hostname),
+    }
     proxies: list[dict[str, Any]] = []
-
-    if _truthy(c["enable_shadowsocks"]):
-        password = str(c["shadowsocks_password"]).strip()
-        if not password:
-            _fail("shadowsocks_password must not be empty (auto-generated by the role)")
-        proxies.append(
-            {
-                "name": f"{prefix}-ss",
-                "type": "ss",
-                "server": hostname,
-                "port": c["shadowsocks_port"],
-                "cipher": c["shadowsocks_method"],
-                "password": password,
-                "udp": True,
-            }
-        )
-
-    if _truthy(c["enable_trojan"]):
-        for user in _users(c, "trojan"):
-            proxies.append(
-                {
-                    "name": f"{prefix}-{user['name']}-trojan",
-                    "type": "trojan",
-                    "server": hostname,
-                    "port": c["trojan_port"],
-                    "password": user["password"],
-                    "udp": True,
-                    "sni": hostname,
-                    "skip-cert-verify": False,
-                }
-            )
-
-    if _truthy(c["enable_hysteria2"]):
-        for user in _users(c, "hysteria2"):
-            proxy: dict[str, Any] = {
-                "name": f"{prefix}-{user['name']}-hy2",
-                "type": "hysteria2",
-                "server": hostname,
-                "port": c["hysteria2_port"],
-                "password": user["password"],
-                "sni": hostname,
-                "skip-cert-verify": False,
-            }
-            if _truthy(c["hysteria2_obfs_enabled"]):
-                proxy["obfs"] = "salamander"
-                proxy["obfs-password"] = c["hysteria2_obfs_password"]
-            proxy["alpn"] = list(c["alpn"])
-            proxies.append(proxy)
-
-    if _truthy(c["enable_vless"]):
-        flow = str(c["vless_flow"]).strip()
-        reality = _truthy(c["vless_reality_enabled"])
-        if reality:
-            _reality_dest(c)
-            server_name = _reality_server_names(c)[0]
-            short_id = _reality_short_id(c)
-            public_key = str(c["vless_reality_public_key"]).strip()
-            if not public_key:
-                _fail("vless_reality_public_key must not be empty (generated by the role)")
-            fingerprint = str(c["vless_reality_client_fingerprint"]).strip()
-            if not fingerprint:
-                _fail("vless_reality_client_fingerprint must not be empty")
-        for user in _users(c, "vless"):
-            proxy = {
-                "name": f"{prefix}-{user['name']}-vless",
-                "type": "vless",
-                "server": hostname,
-                "port": c["vless_port"],
-                "uuid": user["uuid"],
-                "tls": True,
-                "udp": True,
-            }
-            if reality:
-                proxy["servername"] = server_name
-                proxy["client-fingerprint"] = fingerprint
-                proxy["reality-opts"] = {
-                    "public-key": public_key,
-                    "short-id": short_id,
-                }
-                if _truthy(c["vless_reality_support_x25519mlkem768"]):
-                    proxy["reality-opts"]["support-x25519mlkem768"] = True
-            else:
-                proxy["servername"] = hostname
-                proxy["skip-cert-verify"] = False
-            if flow:
-                proxy["flow"] = flow
-            proxies.append(proxy)
-
-    if _truthy(c["enable_tuic"]):
-        for user in _users(c, "tuic"):
-            proxies.append(
-                {
-                    "name": f"{prefix}-{user['name']}-tuic",
-                    "type": "tuic",
-                    "server": hostname,
-                    "port": c["tuic_port"],
-                    "uuid": user["uuid"],
-                    "password": user["password"],
-                    "congestion-controller": c["tuic_congestion_control"],
-                    "udp": True,
-                    "sni": hostname,
-                    "skip-cert-verify": False,
-                    "alpn": list(c["alpn"]),
-                }
-            )
-
-    if _truthy(c["enable_anytls"]):
-        fingerprint = str(c["anytls_client_fingerprint"]).strip()
-        if not fingerprint:
-            _fail("anytls_client_fingerprint must not be empty")
-        check_interval = _int_at_least(c, "anytls_idle_session_check_interval", 1)
-        timeout = _int_at_least(c, "anytls_idle_session_timeout", 1)
-        min_idle = _int_at_least(c, "anytls_min_idle_session", 0)
-        jls_credentials: dict[str, str] = {}
-        jls_sni = ""
-        jls_alpn: list[str] = []
-        if anytls_mode == "jls":
-            jls_credentials = {user["name"]: user["password"] for user in _jls_users(c)}
-            jls_sni = _jls_sni(c)
-            jls_alpn = _jls_alpn(c)
-        for user in _users(c, "anytls"):
-            proxy: dict[str, Any] = {
-                "name": f"{prefix}-{user['name']}-anytls",
-                "type": "anytls",
-                "server": hostname,
-                "port": c["anytls_port"],
-                "password": user["password"],
-                "udp": True,
-                "sni": hostname,
-                "skip-cert-verify": False,
-                "client-fingerprint": fingerprint,
-                "idle-session-check-interval": check_interval,
-                "idle-session-timeout": timeout,
-                "min-idle-session": min_idle,
-            }
-            if anytls_mode == "jls":
-                if user["name"] not in jls_credentials:
-                    _fail(f"AnyTLS user {user['name']!r} has no matching anytls_jls_users credential")
-                proxy["sni"] = jls_sni
-                proxy["alpn"] = jls_alpn
-                proxy["jls-opts"] = {
-                    "username": user["name"],
-                    "password": jls_credentials[user["name"]],
-                }
-            proxies.append(proxy)
-
-    if _truthy(c["enable_proxy"]):
-        proxy_type = _proxy_type(c)
-        proxy_tls = _truthy(c["proxy_tls"])
-        proxy_udp = _truthy(c["proxy_udp"])
-        client_types = ["http"] if proxy_type == "http" else ["socks5"]
-        if proxy_type == "mixed":
-            client_types = ["http", "socks5"]
-        for user in _users(c, "proxy"):
-            for node_type in client_types:
-                proxy: dict[str, Any] = {
-                    "name": f"{prefix}-{user['name']}-{node_type}",
-                    "type": node_type,
-                    "server": hostname,
-                    "port": c["proxy_port"],
-                    "username": user["name"],
-                    "password": user["password"],
-                }
-                if node_type == "socks5":
-                    proxy["udp"] = proxy_udp
-                if proxy_tls:
-                    proxy["tls"] = True
-                    proxy["sni"] = hostname
-                    proxy["skip-cert-verify"] = False
-                proxies.append(proxy)
-
+    for protocol in enabled:
+        proxies.extend(builders[protocol]())
     return {"proxies": proxies}
 
 

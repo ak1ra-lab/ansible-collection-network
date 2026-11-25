@@ -22,14 +22,6 @@ from typing import Any
 import jinja2
 import pytest
 import yaml
-
-REPO_ROOT = Path(__file__).resolve().parents[3]
-TEMPLATE_DIR = REPO_ROOT / "roles" / "mihomo_client" / "templates" / "etc" / "mihomo"
-TEMPLATE_PATHS = {
-    "plain": TEMPLATE_DIR / "config.yaml.j2",
-    "selfhost": TEMPLATE_DIR / "config.selfhost.yaml.j2",
-}
-
 from ansible_collections.ak1ra_lab.network.plugins.filter.mihomo_providers import (
     mihomo_proxy_providers,
     mihomo_selfhost_proxies,
@@ -37,6 +29,13 @@ from ansible_collections.ak1ra_lab.network.plugins.filter.mihomo_providers impor
 from ansible_collections.ak1ra_lab.network.plugins.filter.pretty_yaml import (
     to_pretty_yaml,
 )
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+TEMPLATE_DIR = REPO_ROOT / "roles" / "mihomo_client" / "templates" / "etc" / "mihomo"
+TEMPLATE_PATHS = {
+    "plain": TEMPLATE_DIR / "config.yaml.j2",
+    "selfhost": TEMPLATE_DIR / "config.selfhost.yaml.j2",
+}
 
 
 def _bool(value: Any) -> bool:
