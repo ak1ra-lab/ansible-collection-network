@@ -28,7 +28,6 @@ from __future__ import annotations
 import base64
 import fnmatch
 import ipaddress
-import re
 from pathlib import Path
 from typing import Any, NoReturn
 
@@ -327,10 +326,7 @@ def netplan_static_interfaces(facts: Any, address_overrides: Any = None) -> list
             if name in normalized_overrides:
                 _fail(f"address_overrides[{name!r}] is not an ethernet interface")
             continue
-        if name in normalized_overrides:
-            addresses = normalized_overrides[name]
-        else:
-            addresses = _captured_ipv4(data, name)
+        addresses = normalized_overrides[name] if name in normalized_overrides else _captured_ipv4(data, name)
         if not addresses:
             continue
         macaddress = data.get("macaddress")
@@ -357,26 +353,13 @@ def _matches_name(value: Any, devices: list[str]) -> bool:
     return isinstance(value, str) and any(fnmatch.fnmatchcase(device, value) for device in devices)
 
 
-_MAC_LINE = re.compile(
-    r"^\s*macaddress:\s*['\"]?([0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5})['\"]?\s*$",
-    re.MULTILINE,
-)
-
-
-def _text_mac_conflicts(text: str, macaddresses: set[str]) -> bool:
-    # PyYAML parses an unquoted MAC like 52:54:00:00:00:01 as a YAML 1.1
-    # sexagesimal integer, so match the raw line as well as the parsed value.
-    return any(match.group(1).lower() in macaddresses for match in _MAC_LINE.finditer(text))
-
-
-def _netplan_order(path: str) -> tuple[str, int]:
+def _netplan_order(file_path: Path) -> tuple[str, int]:
     """Return the netplan read order for a file.
 
     Netplan orders files lexicographically by filename regardless of their
     directory.  A same-named file in /run/netplan shadows /etc/netplan, which
     shadows /lib/netplan.
     """
-    file_path = Path(path)
     if file_path.parent == Path("/run/netplan"):
         priority = 3
     elif file_path.parent == Path("/etc/netplan"):
@@ -387,12 +370,13 @@ def _netplan_order(path: str) -> tuple[str, int]:
 
 
 def _managed_key_present(entry: dict[str, Any], key: str) -> bool:
-    if key == "match":
-        return "match" in entry
-    if key == "nameservers.addresses":
-        nameservers = entry.get("nameservers")
-        return isinstance(nameservers, dict) and "addresses" in nameservers
-    return key in entry
+    current: Any = entry
+    parts = key.split(".")
+    for part in parts[:-1]:
+        if not isinstance(current, dict):
+            return False
+        current = current.get(part)
+    return isinstance(current, dict) and parts[-1] in current
 
 
 def _overlap_keys(entry: dict[str, Any], managed_keys: list[str]) -> list[str]:
@@ -404,7 +388,6 @@ def _entry_device_match(
     entry: dict[str, Any],
     devices: list[str],
     macaddresses: set[str],
-    file_mac_match: bool,
 ) -> tuple[bool, bool]:
     """Return ``(same_id, different_id_match)`` for one ethernet entry."""
     same_id = entry_id in devices
@@ -415,8 +398,6 @@ def _entry_device_match(
             different_id_match = True
         macaddress = match.get("macaddress")
         if isinstance(macaddress, str) and macaddress.lower() in macaddresses:
-            different_id_match = True
-        if file_mac_match and "macaddress" in match:
             different_id_match = True
     if entry.get("set-name") in devices:
         different_id_match = True
@@ -439,8 +420,9 @@ def netplan_conflicts(
             output zipped with the file list).
         devices: managed interface names.
         macaddresses: managed MAC addresses (case-insensitive).
-        managed_keys: key paths the role owns.  ``nameservers.addresses`` is
-            matched as a nested key; ``match`` covers any ``match.*`` key.
+        managed_keys: key paths the role owns.  Dotted paths such as
+            ``nameservers.addresses`` are matched as nested keys; ``match``
+            covers any ``match.*`` key.
         role_path: the role's own netplan file; used for read-order comparison.
         marker: role marker comment; files containing it are ignored.
         mode: ``strict`` (any same-interface definition is hard), ``overlap``
@@ -466,36 +448,52 @@ def netplan_conflicts(
     else:
         _fail("managed_keys must be a list of key paths")
     macs = {mac.lower() for mac in (macaddresses or []) if isinstance(mac, str)}
-    role_order = _netplan_order(role_path) if role_path else ("", 0)
+    role_file = Path(role_path) if role_path else None
+    role_order = _netplan_order(role_file) if role_file is not None else ("", 0)
 
     hard: dict[str, list[str]] = {}
     shadowed: dict[str, list[str]] = {}
 
     def add(target: dict[str, list[str]], path: str, reason: str) -> None:
-        reasons = target.setdefault(str(path), [])
+        reasons = target.setdefault(path, [])
         if reason not in reasons:
             reasons.append(reason)
 
     for pair in pairs:
         if not isinstance(pair, (list, tuple)) or len(pair) != 2:
             continue
-        path, content = pair
+        raw_path, content = pair
+        path = str(raw_path)
         text = _decode(content)
         if marker and marker in text:
             continue
-        file_mac_match = _text_mac_conflicts(text, macs)
+        file_path = Path(path)
+        if (
+            role_file is not None
+            and file_path.name == role_file.name
+            and file_path.parent == Path("/run/netplan")
+            and role_file.parent != Path("/run/netplan")
+        ):
+            # A same-named /run/netplan file completely shadows the role file,
+            # even if it defines another interface or omits managed keys.
+            add(hard, path, "shadows the role file with the same filename")
+            continue
         try:
-            data = yaml.safe_load(text) or {}
+            # BaseLoader keeps every scalar as str, preventing YAML 1.1 from
+            # parsing unquoted all-digit MACs (e.g. 52:54:00:00:00:01) as
+            # sexagesimal ints while remaining safe (only str/list/dict).
+            data = yaml.load(text, Loader=yaml.BaseLoader) or {}
         except yaml.YAMLError:
             continue
         network = data.get("network") if isinstance(data, dict) else None
         ethernets = network.get("ethernets") if isinstance(network, dict) else None
         if not isinstance(ethernets, dict):
             continue
+        file_order = _netplan_order(file_path)
         for entry_id, entry in ethernets.items():
             if not isinstance(entry, dict):
                 continue
-            same_id, different_id_match = _entry_device_match(str(entry_id), entry, devices, macs, file_mac_match)
+            same_id, different_id_match = _entry_device_match(str(entry_id), entry, devices, macs)
             if not same_id and not different_id_match:
                 continue
             if different_id_match and not same_id:
@@ -504,20 +502,10 @@ def netplan_conflicts(
             if mode == "strict":
                 add(hard, path, "defines the managed interface (strict mode)")
                 continue
-            if (
-                role_path
-                and Path(str(path)).name == Path(role_path).name
-                and Path(str(path)).parent == Path("/run/netplan")
-                and Path(role_path).parent != Path("/run/netplan")
-            ):
-                # A same-named /run/netplan file completely shadows the role
-                # file, even if it does not set one of the managed keys.
-                add(hard, path, "shadows the role file with the same filename")
-                continue
             overlap = _overlap_keys(entry, managed)
             if not overlap:
                 continue
-            if _netplan_order(str(path)) > role_order:
+            if file_order > role_order:
                 add(hard, path, f"sets {', '.join(overlap)} after the role file")
             else:
                 add(shadowed, path, f"sets {', '.join(overlap)} before the role file")

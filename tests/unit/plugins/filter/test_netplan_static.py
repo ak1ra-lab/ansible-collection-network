@@ -10,10 +10,19 @@ import base64
 import pytest
 from ansible.errors import AnsibleFilterError
 from ansible_collections.ak1ra_lab.network.plugins.filter.netplan_static import (
+    FilterModule,
     netplan_conflicts,
     netplan_static_default_routes,
     netplan_static_interfaces,
 )
+
+
+def test_registered_filters() -> None:
+    assert set(FilterModule().filters()) == {
+        "netplan_static_interfaces",
+        "netplan_static_default_routes",
+        "netplan_conflicts",
+    }
 
 
 def _facts(*interfaces: dict) -> dict:
@@ -373,3 +382,61 @@ def test_lib_same_filename_is_shadowed_by_the_role_file() -> None:
         )
     )
     assert _report(pairs) == {"hard": [], "shadowed": []}
+
+
+def test_overlap_does_not_bleed_mac_match_across_entries() -> None:
+    pairs = _pairs(
+        (
+            "/etc/netplan/10-multi.yaml",
+            (
+                "network:\n"
+                "  ethernets:\n"
+                "    eth0:\n"
+                "      match:\n"
+                "        macaddress: 52:54:00:00:00:01\n"
+                "      mtu: 9000\n"
+                "    eth1:\n"
+                "      match:\n"
+                "        macaddress: 52:54:00:00:00:02\n"
+                "      addresses: [10.0.0.2/24]\n"
+            ),
+        )
+    )
+    report = _report(pairs)
+    assert report["hard"] == []
+    assert [entry["path"] for entry in report["shadowed"]] == ["/etc/netplan/10-multi.yaml"]
+
+
+def test_overlap_detects_unquoted_mac_with_inline_comment() -> None:
+    pairs = _pairs(
+        (
+            "/etc/netplan/10-comment.yaml",
+            ("network:\n  ethernets:\n    uplink:\n      match:\n        macaddress: 52:54:00:00:00:01 # nic\n"),
+        )
+    )
+    assert [entry["path"] for entry in _report(pairs)["hard"]] == ["/etc/netplan/10-comment.yaml"]
+
+
+def test_run_same_filename_shadows_even_without_managed_interface() -> None:
+    pairs = _pairs(
+        (
+            "/run/netplan/90-ansible-static.yaml",
+            "network:\n  ethernets:\n    eth1:\n      mtu: 9000\n",
+        )
+    )
+    report = _report(pairs)
+    assert [entry["path"] for entry in report["hard"]] == ["/run/netplan/90-ansible-static.yaml"]
+
+
+def test_default_managed_keys_and_nested_key_paths() -> None:
+    pairs = _pairs(
+        (
+            "/etc/netplan/99-extra.yaml",
+            "network:\n  ethernets:\n    eth0:\n      nameservers:\n        addresses: [1.1.1.1]\n",
+        )
+    )
+    report = netplan_conflicts(pairs, ["eth0"], ["52:54:00:00:00:01"], None, ROLE, MARKER, "overlap")
+    assert [entry["path"] for entry in report["hard"]] == ["/etc/netplan/99-extra.yaml"]
+
+    custom = netplan_conflicts(pairs, ["eth0"], ["52:54:00:00:00:01"], ["nameservers.addresses"], ROLE, MARKER)
+    assert [entry["path"] for entry in custom["hard"]] == ["/etc/netplan/99-extra.yaml"]
