@@ -6,6 +6,7 @@
     name:
       - systemd-resolved
     state: present
+  register: _systemd_resolved_pkg
 
 - name: ensure the resolved drop-in directory exists
   when: systemd_resolved_nameservers | length > 0
@@ -39,6 +40,15 @@
         - systemd_resolved restart
         - systemd_resolved flush-caches
 
+# Start systemd-resolved before linking /etc/resolv.conf so the runtime
+# target (/run/systemd/resolve/stub-resolv.conf) already exists on fresh hosts.
+- name: ensure systemd-resolved is enabled and started
+  when: not (ansible_check_mode and (_systemd_resolved_pkg is ansible.builtin.changed))
+  ansible.builtin.systemd_service:
+    name: "{{ _systemd_resolved_service }}"
+    enabled: true
+    state: started
+
 - name: manage the resolver file
   when: systemd_resolved_resolv_conf_mode != 'unmanaged'
   block:
@@ -49,7 +59,7 @@
 
     - name: ensure the resolver backup directory exists
       when:
-        - systemd_resolved_backup_resolv_conf
+        - systemd_resolved_backup_resolv_conf | ansible.builtin.bool
         - _systemd_resolved_resolv_conf.stat.exists
         - not _systemd_resolved_resolv_conf.stat.islnk
       ansible.builtin.file:
@@ -58,12 +68,14 @@
         group: root
         mode: "0700"
         state: directory
+      register: _systemd_resolved_backup_dir_result
 
     - name: back up a regular resolver file before replacing it
       when:
-        - systemd_resolved_backup_resolv_conf
+        - systemd_resolved_backup_resolv_conf | ansible.builtin.bool
         - _systemd_resolved_resolv_conf.stat.exists
         - not _systemd_resolved_resolv_conf.stat.islnk
+        - not (ansible_check_mode and (_systemd_resolved_backup_dir_result is ansible.builtin.changed))
       ansible.builtin.copy:
         src: "{{ systemd_resolved_resolv_conf_path }}"
         dest: "{{ _systemd_resolved_backup_file }}"
@@ -73,15 +85,12 @@
         group: root
         mode: "0600"
 
-    - name: remove a regular resolver file before linking
-      when:
-        - _systemd_resolved_resolv_conf.stat.exists
-        - not _systemd_resolved_resolv_conf.stat.islnk
-      ansible.builtin.file:
-        path: "{{ systemd_resolved_resolv_conf_path }}"
-        state: absent
-
     - name: link the resolver file to the selected systemd-resolved view
+      ansible.builtin.file:
+        src: "{{ _systemd_resolved_resolv_conf_target }}"
+        dest: "{{ systemd_resolved_resolv_conf_path }}"
+        force: true
+        state: link
       vars:
         _systemd_resolved_resolv_conf_target: >-
           {{ _systemd_resolved_stub_resolv_conf
@@ -89,16 +98,5 @@
              else (_systemd_resolved_uplink_resolv_conf
                    if systemd_resolved_resolv_conf_mode == 'uplink'
                    else _systemd_resolved_static_resolv_conf) }}
-      ansible.builtin.file:
-        src: "{{ _systemd_resolved_resolv_conf_target }}"
-        dest: "{{ systemd_resolved_resolv_conf_path }}"
-        force: true
-        state: link
       notify:
         - systemd_resolved flush-caches
-
-- name: ensure systemd-resolved is enabled and started
-  ansible.builtin.systemd_service:
-    name: "{{ _systemd_resolved_service }}"
-    enabled: true
-    state: started

@@ -44,6 +44,6 @@
 - name: validate cloud_init_extra_config
   ansible.builtin.assert:
     that:
-      - cloud_init_extra_config | ansible.builtin.type_debug == 'dict'
+      - cloud_init_extra_config is mapping
     fail_msg: "cloud_init_extra_config must be a mapping"
     quiet: true

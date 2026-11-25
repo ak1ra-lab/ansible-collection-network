@@ -13,7 +13,7 @@ systemd_resolved_resolv_conf_mode_available:
 _systemd_resolved_dropin_dir: /etc/systemd/resolved.conf.d
 _systemd_resolved_dropin_file: /etc/systemd/resolved.conf.d/90-ansible-resolved.conf
 _systemd_resolved_backup_file: >-
-  {{ systemd_resolved_backup_dir ~ '/' ~ systemd_resolved_resolv_conf_path[1:] }}
+  {{ systemd_resolved_backup_dir | ansible.builtin.regex_replace('/+$', '') }}{{ systemd_resolved_resolv_conf_path }}
 _systemd_resolved_stub_resolv_conf: /run/systemd/resolve/stub-resolv.conf
 _systemd_resolved_uplink_resolv_conf: /run/systemd/resolve/resolv.conf
 _systemd_resolved_static_resolv_conf: /usr/lib/systemd/resolv.conf

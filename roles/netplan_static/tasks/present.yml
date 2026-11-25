@@ -31,11 +31,12 @@
 
 - name: warn when cloud-init keeps ownership of its netplan file
   when:
-    - not netplan_static_takeover_cloud_init
+    - not (netplan_static_takeover_cloud_init | ansible.builtin.bool)
     - _netplan_static_cloud_init_stat.stat.exists
   ansible.builtin.debug:
     msg: >-
       netplan_static_takeover_cloud_init is false; cloud-init may keep
-      rewriting {{ netplan_static_cloud_init_file }} on every boot.  The
-      90-ansible-static.yaml file wins on overlapping keys, but the two
+      rewriting {{ netplan_static_cloud_init_file }} on every boot.
+      {{ netplan_static_config_file }} wins on overlapping keys only when it
+      sorts after {{ netplan_static_cloud_init_file }}, and the two
       configurations are still merged.

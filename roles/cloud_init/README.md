@@ -42,7 +42,8 @@ order, so the `99-` prefix wins over the distribution defaults.
 ## Example playbook
 
 ```yaml
-- hosts: cloud_image_vms
+- name: Configure cloud-init drop-ins
+  hosts: cloud_image_vms
   become: true
   gather_facts: true
   roles:

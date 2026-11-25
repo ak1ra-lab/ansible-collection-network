@@ -1,5 +1,7 @@
 ---
 # handlers file for ak1ra_lab.network.netplan_static
+
+# No native Ansible module wraps netplan generate/apply.
 - name: netplan_static generate
   ansible.builtin.command:
     argv:
@@ -7,8 +9,9 @@
       - generate
   changed_when: true
 
+# Apply the rendered netplan configuration when explicitly enabled.
 - name: netplan_static apply
-  when: netplan_static_apply
+  when: netplan_static_apply | ansible.builtin.bool
   ansible.builtin.command:
     argv:
       - netplan

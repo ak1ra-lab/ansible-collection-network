@@ -16,6 +16,6 @@ _netplan_static_config_template_resolved: >-
      else _netplan_static_default_template }}
 _netplan_static_file_marker: ak1ra_lab.network.netplan_static
 _netplan_static_backup_file: >-
-  {{ netplan_static_backup_dir ~ '/' ~ netplan_static_cloud_init_file[1:] }}
+  {{ netplan_static_backup_dir | ansible.builtin.regex_replace('/+$', '') }}{{ netplan_static_cloud_init_file }}
 _netplan_static_cloud_init_config_file: /etc/cloud/cloud.cfg
-_netplan_static_cloud_init_disabled_pattern: 'network:\s*\{\s*config:\s*disabled\s*\}'
+_netplan_static_cloud_init_config_dir: /etc/cloud/cloud.cfg.d

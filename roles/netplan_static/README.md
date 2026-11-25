@@ -151,21 +151,24 @@ Apply `cloud_init` first so cloud-init will not regenerate its netplan file on
 the next boot:
 
 ```yaml
-- hosts: cloud_image_vms
+- name: Take over netplan from cloud-init
+  hosts: cloud_image_vms
   become: true
   gather_facts: true
   tasks:
-    - import_role:
+    - name: Disable cloud-init network management
+      ansible.builtin.import_role:
         name: ak1ra_lab.network.cloud_init
       vars:
         cloud_init_network: disabled
         cloud_init_ssh_deletekeys: false
-    - import_role:
+    - name: Capture static IPv4 netplan configuration
+      ansible.builtin.import_role:
         name: ak1ra_lab.network.netplan_static
       vars:
-        netplan_static_gateway: 172.16.0.240
+        netplan_static_gateway: 192.0.2.1
         netplan_static_nameservers:
-          - 172.16.0.240
+          - 192.0.2.53
 ```
 
 The role backs up `50-cloud-init.yaml` to

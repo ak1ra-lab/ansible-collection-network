@@ -60,17 +60,18 @@ nameserver.
 ## Example playbook
 
 ```yaml
-- hosts: cloud_image_vms
+- name: Configure systemd-resolved global DNS
+  hosts: cloud_image_vms
   become: true
   gather_facts: true
   roles:
     - role: ak1ra_lab.network.systemd_resolved
       vars:
         systemd_resolved_nameservers:
-          - 1.1.1.1#cloudflare-dns.com
-          - 8.8.4.4#dns.google
+          - 192.0.2.53#dns.example
+          - 198.51.100.53#dns2.example
         systemd_resolved_fallback_nameservers:
-          - 9.9.9.9#dns.quad9.net
+          - 203.0.113.53#fallback.example
         systemd_resolved_dns_over_tls: true
         systemd_resolved_resolv_conf_mode: stub
 ```

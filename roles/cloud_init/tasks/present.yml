@@ -16,6 +16,13 @@
       Set cloud_init_require_installed: false only for controlled fixtures.
 
 - name: ensure the cloud-init drop-in directory exists
+  when: >-
+    cloud_init_network == 'disabled'
+    or cloud_init_network_activation == 'disabled'
+    or not cloud_init_ssh_deletekeys
+    or not cloud_init_manage_etc_hosts
+    or cloud_init_preserve_hostname
+    or (cloud_init_extra_config | length > 0)
   ansible.builtin.file:
     path: "{{ _cloud_init_config_dir }}"
     owner: root
@@ -37,9 +44,9 @@
         mode: "0600"
 
     - name: remove the cloud-init network drop-in
-      when: >-
-        cloud_init_network == 'managed'
-        and cloud_init_network_activation == 'enabled'
+      when:
+        - cloud_init_network == 'managed'
+        - cloud_init_network_activation == 'enabled'
       ansible.builtin.file:
         path: "{{ _cloud_init_network_file }}"
         state: absent
@@ -75,9 +82,9 @@
         mode: "0600"
 
     - name: remove the cloud-init host identity drop-in
-      when: >-
-        cloud_init_manage_etc_hosts
-        and not cloud_init_preserve_hostname
+      when:
+        - cloud_init_manage_etc_hosts
+        - not cloud_init_preserve_hostname
       ansible.builtin.file:
         path: "{{ _cloud_init_host_file }}"
         state: absent

@@ -4,7 +4,7 @@
 
 - name: remove the role-managed cloud-init drop-ins
   ansible.builtin.file:
-    path: "{{ item }}"
+    path: "{{ dropin_file }}"
     state: absent
   loop:
     - "{{ _cloud_init_network_file }}"
@@ -12,4 +12,5 @@
     - "{{ _cloud_init_host_file }}"
     - "{{ _cloud_init_extra_file }}"
   loop_control:
-    label: "{{ item }}"
+    loop_var: dropin_file
+    label: "{{ dropin_file }}"

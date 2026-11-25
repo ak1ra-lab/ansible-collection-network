@@ -1,3 +1,4 @@
+---
 argument_specs:
   main:
     short_description: Configure systemd-resolved as the host resolver
@@ -17,11 +18,13 @@ argument_specs:
       systemd_resolved_nameservers:
         description: 'Global DNS servers as IP addresses, optionally with #server-name for DNS over TLS validation.'
         type: list
+        elements: str
         default: []
         required: false
       systemd_resolved_fallback_nameservers:
         description: FallbackDNS entries with the same IP#server-name syntax.
         type: list
+        elements: str
         default: []
         required: false
       systemd_resolved_domains:

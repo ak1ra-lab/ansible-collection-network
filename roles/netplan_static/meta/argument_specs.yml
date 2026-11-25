@@ -1,3 +1,4 @@
+---
 argument_specs:
   main:
     short_description: Capture IPv4 state into a static netplan configuration
@@ -77,7 +78,7 @@ argument_specs:
       netplan_static_default_interface:
         description: 'Physical interface that carries the static default route. Empty auto-selects: the live default IPv4
           interface when it is a captured ethernet interface, otherwise the only captured interface with a default route in
-          the kernel main table. Set this explicitly when a TUN (mihomo0) owns ansible_facts.default_ipv4 or when multiple
+          the kernel main table. Set this explicitly when a TUN (mihomo0) owns ansible_facts[''default_ipv4''] or when multiple
           physical default routes exist.'
         type: str
         default: ''
@@ -85,7 +86,7 @@ argument_specs:
       netplan_static_gateway:
         description: Default route installed on netplan_static_default_interface. "auto" captures the live gateway from the
           kernel main-table default route; set an IPv4 address to override it, or an empty string to render no default route.
-          ansible_facts.default_ipv4 is not used for the capture because a TUN client's policy routing can point it at mihomo0.
+          ansible_facts['default_ipv4'] is not used for the capture because a TUN client's policy routing can point it at mihomo0.
         type: str
         default: auto
         required: false
@@ -93,6 +94,7 @@ argument_specs:
         description: Optional per-interface nameservers, rendered on the default interface only. The list accepts IPv4 addresses;
           use systemd_resolved for global DNS and DoT. Empty renders no nameservers block.
         type: list
+        elements: str
         default: []
         required: false
       netplan_static_addresses:
