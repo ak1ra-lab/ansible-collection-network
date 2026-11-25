@@ -35,8 +35,9 @@ indent-width = 4
 target-version = "py311"
 
 [lint]
-# select = [...]  # See the Default Rules page for the full listing.
-ignore = []
+select = ["E", "F", "B", "UP", "SIM", "I"]
+# Keep explicit if/else blocks readable instead of forcing long ternaries.
+ignore = ["SIM108"]
 
 # Allow fix for all enabled rules (when `--fix`) is provided.
 fixable = ["ALL"]
