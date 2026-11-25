@@ -1,3 +1,4 @@
+---
 argument_specs:
   main:
     short_description: Deploy mihomo proxy server listeners
@@ -26,6 +27,12 @@ argument_specs:
       mihomo_server_log_level:
         description: mihomo log level.
         type: str
+        choices:
+          - silent
+          - error
+          - warning
+          - info
+          - debug
         default: warning
         required: false
       mihomo_server_listen:
@@ -83,6 +90,7 @@ argument_specs:
       mihomo_server_trojan_users:
         description: trojan users as name/password mappings. Generated when empty.
         type: list
+        elements: dict
         default: []
         required: false
         no_log: true
@@ -102,6 +110,7 @@ argument_specs:
       mihomo_server_hysteria2_users:
         description: hysteria2 users as name/password mappings. Generated when empty.
         type: list
+        elements: dict
         default: []
         required: false
         no_log: true
@@ -187,6 +196,7 @@ argument_specs:
       mihomo_server_vless_users:
         description: vless users as name/uuid mappings. Generated when empty.
         type: list
+        elements: dict
         default: []
         required: false
         no_log: true
@@ -229,6 +239,7 @@ argument_specs:
       mihomo_server_vless_reality_server_names:
         description: Accepted REALITY SNI list. Defaults to the dest host when empty.
         type: list
+        elements: str
         default: []
         required: false
       mihomo_server_vless_reality_client_fingerprint:
@@ -259,6 +270,7 @@ argument_specs:
       mihomo_server_tuic_users:
         description: tuic users as name/uuid/password mappings. Generated when empty.
         type: list
+        elements: dict
         default: []
         required: false
         no_log: true
@@ -280,6 +292,7 @@ argument_specs:
       mihomo_server_anytls_users:
         description: anytls users as name/password mappings. Generated when empty.
         type: list
+        elements: dict
         default: []
         required: false
         no_log: true
@@ -318,6 +331,7 @@ argument_specs:
       mihomo_server_anytls_jls_users:
         description: JLS users as name/password mappings. Generated per AnyTLS user when empty.
         type: list
+        elements: dict
         default: []
         required: false
         no_log: true
@@ -332,7 +346,7 @@ argument_specs:
         default: ''
         required: false
       mihomo_server_anytls_client_fingerprint:
-        description: Client uTLS fingerprint for anytls. Empty falls back to Go's standard-library TLS fingerprint.
+        description: Non-empty client uTLS fingerprint for anytls (for example chrome or firefox).
         type: str
         default: chrome
         required: false
@@ -381,6 +395,7 @@ argument_specs:
       mihomo_server_proxy_users:
         description: Proxy listener users as name/password mappings. Generated when empty.
         type: list
+        elements: dict
         default: []
         required: false
         no_log: true
@@ -392,6 +407,7 @@ argument_specs:
       mihomo_server_extra_listeners:
         description: Raw extra listeners appended after the generated ones. Each entry needs name and type.
         type: list
+        elements: dict
         default: []
         required: false
       mihomo_server_tls_dir:
@@ -403,16 +419,16 @@ argument_specs:
         description: Listener certificate path. Derived when a source pair is set; manual mode points at an existing readable
           pair.
         type: str
-        default: |-
-          {{ (mihomo_server_tls_dir ~ '/fullchain.pem')
+        default: >-
+          {{ ('%s/fullchain.pem' | format(mihomo_server_tls_dir))
              if mihomo_server_tls_source_certificate_path | length > 0 else '' }}
         required: false
       mihomo_server_tls_key_path:
         description: Listener private key path. Derived when a source pair is set; manual mode points at an existing readable
           pair.
         type: str
-        default: |-
-          {{ (mihomo_server_tls_dir ~ '/privkey.pem')
+        default: >-
+          {{ ('%s/privkey.pem' | format(mihomo_server_tls_dir))
              if mihomo_server_tls_source_key_path | length > 0 else '' }}
         required: false
       mihomo_server_tls_source_certificate_path:

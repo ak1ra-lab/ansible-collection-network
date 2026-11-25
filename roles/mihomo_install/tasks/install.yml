@@ -16,16 +16,26 @@
     path: "{{ mihomo_install_binary }}"
   register: _mihomo_install_binary_state
 
+- name: ensure mihomo_install_binary is not an existing directory
+  ansible.builtin.assert:
+    that:
+      - not (_mihomo_install_binary_state.stat.isdir | default(false))
+    fail_msg: >-
+      mihomo_install_binary points at an existing directory:
+      {{ mihomo_install_binary }}
+    quiet: true
+
+# No native module queries a standalone binary's version string.
 - name: read the installed mihomo version
-  when: _mihomo_install_binary_state.stat.exists
+  when: _mihomo_install_binary_state.stat.isreg | default(false)
   ansible.builtin.command:
     argv:
       - "{{ mihomo_install_binary }}"
       - -v
   check_mode: false
+  register: _mihomo_install_probe
   changed_when: false
   failed_when: false
-  register: _mihomo_install_probe
 
 - name: record the installed mihomo version
   ansible.builtin.set_fact:
@@ -98,76 +108,79 @@
              and ((mihomo_install_force | ansible.builtin.bool)
                   or (_mihomo_install_target_version != _mihomo_install_installed))) }}
 
-- name: create the role-owned download directory
+- name: download, decompress, and install the mihomo binary
   when:
     - _mihomo_install_needs_install | ansible.builtin.bool
     - not ansible_check_mode
-  ansible.builtin.tempfile:
-    state: directory
-    path: "{{ mihomo_install_tmp_dir }}"
-    prefix: ansible-mihomo-install.
-  register: _mihomo_install_download_dir
+  block:
+    - name: ensure the target binary parent directory exists
+      ansible.builtin.file:
+        path: "{{ mihomo_install_binary | ansible.builtin.dirname }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
 
-- name: copy the mihomo archive from the controller (package_src)
-  when:
-    - _mihomo_install_needs_install | ansible.builtin.bool
-    - mihomo_install_package_src | length > 0
-    - not (_mihomo_install_package_is_url | ansible.builtin.bool)
-    - not ansible_check_mode
-  ansible.builtin.copy:
-    src: "{{ mihomo_install_package_src }}"
-    dest: "{{ _mihomo_install_download_dir.path }}/mihomo.gz"
-    owner: root
-    group: root
-    mode: "0644"
+    - name: create the role-owned download directory
+      ansible.builtin.tempfile:
+        state: directory
+        path: "{{ mihomo_install_tmp_dir }}"
+        prefix: ansible-mihomo-install.
+      register: _mihomo_install_download_dir
+      changed_when: false
 
-- name: download the mihomo archive
-  when:
-    - _mihomo_install_needs_install | ansible.builtin.bool
-    - >-
-      (mihomo_install_package_src | length == 0)
-      or (_mihomo_install_package_is_url | ansible.builtin.bool)
-    - not ansible_check_mode
-  ansible.builtin.get_url:
-    url: "{{ _mihomo_install_download_url }}"
-    dest: "{{ _mihomo_install_download_dir.path }}/mihomo.gz"
-    checksum: "{{ _mihomo_install_download_checksum | default(omit, true) }}"
-    owner: root
-    group: root
-    mode: "0644"
-    force: true
+    - name: copy the mihomo archive from the controller (package_src)
+      when:
+        - mihomo_install_package_src | length > 0
+        - not (_mihomo_install_package_is_url | ansible.builtin.bool)
+      ansible.builtin.copy:
+        src: "{{ mihomo_install_package_src }}"
+        dest: "{{ _mihomo_install_download_dir.path }}/mihomo.gz"
+        owner: root
+        group: root
+        mode: "0644"
+      changed_when: false
 
-- name: decompress the mihomo archive
-  when:
-    - _mihomo_install_needs_install | ansible.builtin.bool
-    - not ansible_check_mode
-  ansible.builtin.command:
-    argv:
-      - gzip
-      - -d
-      - "{{ _mihomo_install_download_dir.path }}/mihomo.gz"
-    creates: "{{ _mihomo_install_download_dir.path }}/mihomo"
+    - name: download the mihomo archive
+      when: >-
+        (mihomo_install_package_src | length == 0)
+        or (_mihomo_install_package_is_url | ansible.builtin.bool)
+      ansible.builtin.get_url:
+        url: "{{ _mihomo_install_download_url }}"
+        dest: "{{ _mihomo_install_download_dir.path }}/mihomo.gz"
+        checksum: "{{ _mihomo_install_download_checksum | default(omit, true) }}"
+        owner: root
+        group: root
+        mode: "0644"
+        force: true
+      changed_when: false
 
-- name: install the mihomo binary
-  when:
-    - _mihomo_install_needs_install | ansible.builtin.bool
-    - not ansible_check_mode
-  ansible.builtin.copy:
-    src: "{{ _mihomo_install_download_dir.path }}/mihomo"
-    dest: "{{ mihomo_install_binary }}"
-    remote_src: true
-    owner: root
-    group: root
-    mode: "0755"
-  notify: >-
-    {{ [mihomo_install_restart_handler]
-       if mihomo_install_restart_handler | length > 0 else [] }}
+    # ansible.builtin.unarchive does not extract standalone single-file .gz archives.
+    - name: decompress the mihomo archive
+      ansible.builtin.command:
+        argv:
+          - gzip
+          - -d
+          - "{{ _mihomo_install_download_dir.path }}/mihomo.gz"
+        creates: "{{ _mihomo_install_download_dir.path }}/mihomo"
+      changed_when: false
 
-- name: remove the role-owned download directory
-  when:
-    - _mihomo_install_needs_install | ansible.builtin.bool
-    - not ansible_check_mode
-  changed_when: false
-  ansible.builtin.file:
-    path: "{{ _mihomo_install_download_dir.path }}"
-    state: absent
+    - name: install the mihomo binary
+      ansible.builtin.copy:
+        src: "{{ _mihomo_install_download_dir.path }}/mihomo"
+        dest: "{{ mihomo_install_binary }}"
+        remote_src: true
+        owner: root
+        group: root
+        mode: "0755"
+      notify: >-
+        {{ [mihomo_install_restart_handler]
+           if mihomo_install_restart_handler | length > 0 else [] }}
+
+  always:
+    - name: remove the role-owned download directory
+      when: (_mihomo_install_download_dir.path | default('')) is ansible.builtin.truthy
+      ansible.builtin.file:
+        path: "{{ _mihomo_install_download_dir.path }}"
+        state: absent
+      changed_when: false

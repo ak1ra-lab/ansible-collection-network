@@ -1,3 +1,4 @@
+---
 argument_specs:
   main:
     short_description: Deploy the mihomo TUN client profile
@@ -31,13 +32,13 @@ argument_specs:
         description: Profile template rendered to <mihomo_client_etc_dir>/config.yaml. Defaults to the plain or selfhost-tier
           shipped template.
         type: str
-        default: |-
+        default: >-
           {{ 'etc/mihomo/config.selfhost.yaml.j2'
              if mihomo_client_selfhost_tier | ansible.builtin.bool
              else 'etc/mihomo/config.yaml.j2' }}
         required: false
       mihomo_client_mixed_port:
-        description: Values rendered into the profile template.
+        description: Local mixed HTTP/SOCKS5 inbound port rendered into the mihomo profile.
         type: int
         default: 7890
         required: false
@@ -79,11 +80,14 @@ argument_specs:
       mihomo_client_selfhost_proxies:
         description: Inline clash proxy mappings for providers/selfhost.yaml.
         type: list
+        elements: dict
         default: []
         required: false
+        no_log: true
       mihomo_client_selfhost_files:
         description: Controller-local mihomo_server artifact files merged after the inline self-hosted nodes.
         type: list
+        elements: str
         default: []
         required: false
       mihomo_client_selfhost_chain_enabled:
@@ -98,6 +102,7 @@ argument_specs:
           and gets a chained clone. No protocol is cloned by default; add ``ss`` when mihomo_server runs
           shadowsocks.
         type: list
+        elements: str
         default:
           - http
           - socks5
@@ -135,41 +140,49 @@ argument_specs:
         description: Resolvers for custom-internal-rule-set. Required when mihomo_client_custom_internal_rule_set_payload
           is set.
         type: list
+        elements: str
         default: []
         required: false
       mihomo_client_custom_internal_rule_set_payload:
         description: Domain payload for the custom-internal-rule-set rule provider.
         type: list
+        elements: str
         default: []
         required: false
       mihomo_client_custom_rejected_rule_set_payload:
         description: Domain payload for the custom-rejected-rule-set rule provider.
         type: list
+        elements: str
         default: []
         required: false
       mihomo_client_custom_rejected_rule_set_ip_payload:
         description: IP CIDR payload for the custom-rejected-rule-set-ip rule provider.
         type: list
+        elements: str
         default: []
         required: false
       mihomo_client_custom_direct_rule_set_payload:
         description: Domain payload for the custom-direct-rule-set rule provider.
         type: list
+        elements: str
         default: []
         required: false
       mihomo_client_custom_direct_rule_set_ip_payload:
         description: IP CIDR payload for the custom-direct-rule-set-ip rule provider.
         type: list
+        elements: str
         default: []
         required: false
       mihomo_client_custom_proxied_rule_set_payload:
         description: Domain payload for the custom-proxied-rule-set rule provider.
         type: list
+        elements: str
         default: []
         required: false
       mihomo_client_custom_proxied_rule_set_ip_payload:
         description: IP CIDR payload for the custom-proxied-rule-set-ip rule provider.
         type: list
+        elements: str
         default: []
         required: false
       mihomo_client_data_repo:

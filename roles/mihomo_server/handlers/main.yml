@@ -1,15 +1,16 @@
 ---
 # handlers file for ak1ra_lab.network.mihomo_server
-- name: systemctl daemon-reload
+- name: mihomo_server daemon-reload
   ansible.builtin.systemd_service:
     daemon_reload: true
 
-- name: systemctl restart ansible-mihomo-hysteria2.service
+- name: mihomo_server restart ansible-mihomo-hysteria2.service
   ansible.builtin.systemd_service:
     name: ansible-mihomo-hysteria2.service
     state: restarted
 
-- name: systemctl restart mihomo.service
+- name: mihomo_server restart mihomo.service
+  listen: systemctl restart mihomo.service
   ansible.builtin.systemd_service:
     name: mihomo.service
     state: restarted

@@ -1,6 +1,17 @@
 ---
 # tasks file for ak1ra_lab.network.mihomo_install
 
+- name: gather architecture facts when missing
+  when:
+    - mihomo_install_enabled | ansible.builtin.bool
+    - mihomo_install_package_src | length == 0
+    - ansible_facts['architecture'] is not defined
+  ansible.builtin.setup:
+    gather_subset:
+      - "!all"
+      - "!min"
+      - hardware
+
 - name: validate contract variables
   ansible.builtin.import_tasks: validation.yml
 

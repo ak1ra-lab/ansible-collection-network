@@ -13,14 +13,15 @@
 - name: collect the TLS source certificate/key state
   when: mihomo_server_tls_source_certificate_path | length > 0
   ansible.builtin.stat:
-    path: "{{ item }}"
+    path: "{{ tls_src }}"
     follow: true
+  register: _mihomo_server_tls_sources
   loop:
     - "{{ mihomo_server_tls_source_certificate_path }}"
     - "{{ mihomo_server_tls_source_key_path }}"
-  register: _mihomo_server_tls_sources
   loop_control:
-    label: "{{ item }}"
+    loop_var: tls_src
+    label: "{{ tls_src }}"
 
 - name: validate the TLS source certificate/key
   when: mihomo_server_tls_source_certificate_path | length > 0
@@ -36,20 +37,28 @@
       target before the mihomo service can be configured
     quiet: true
 
-- name: ensure the TLS destination directory exists
+- name: ensure the TLS destination directories exist
   when: mihomo_server_tls_source_certificate_path | length > 0
   ansible.builtin.file:
-    path: "{{ mihomo_server_tls_dir }}"
+    path: "{{ tls_dest_dir }}"
     state: directory
     owner: root
     group: "{{ mihomo_server_group }}"
     mode: "0750"
+  loop: >-
+    {{ [mihomo_server_tls_dir,
+        mihomo_server_tls_certificate_path | ansible.builtin.dirname,
+        mihomo_server_tls_key_path | ansible.builtin.dirname]
+       | ansible.builtin.unique | list }}
+  loop_control:
+    loop_var: tls_dest_dir
+    label: "{{ tls_dest_dir }}"
 
 - name: copy the TLS certificate and key
   when: mihomo_server_tls_source_certificate_path | length > 0
   ansible.builtin.copy:
-    src: "{{ item.src }}"
-    dest: "{{ item.dest }}"
+    src: "{{ tls_pair.src }}"
+    dest: "{{ tls_pair.dest }}"
     remote_src: true
     follow: true
     owner: root
@@ -61,9 +70,10 @@
     - src: "{{ mihomo_server_tls_source_key_path }}"
       dest: "{{ mihomo_server_tls_key_path }}"
   loop_control:
-    label: "{{ item.dest }}"
+    loop_var: tls_pair
+    label: "{{ tls_pair.dest }}"
   notify:
-    - systemctl restart mihomo.service
+    - mihomo_server restart mihomo.service
 
 - name: ensure the renewal hook directory exists
   when: mihomo_server_tls_renewal_hook_enabled | ansible.builtin.bool
@@ -82,3 +92,11 @@
     owner: root
     group: root
     mode: "0755"
+
+- name: remove the renewal hook when disabled
+  when:
+    - not (mihomo_server_tls_renewal_hook_enabled | ansible.builtin.bool)
+    - mihomo_server_tls_renewal_hook_path | length > 0
+  ansible.builtin.file:
+    path: "{{ mihomo_server_tls_renewal_hook_path }}"
+    state: absent

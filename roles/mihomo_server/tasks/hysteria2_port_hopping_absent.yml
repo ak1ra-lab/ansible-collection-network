@@ -4,28 +4,39 @@
 # tasks/hysteria2_port_hopping.yml and tasks/reset.yml, so it must tolerate a
 # host where the feature was never enabled (no unit, no nftables package).
 
+- name: check whether the hysteria2 port hopping unit file exists
+  ansible.builtin.stat:
+    path: "{{ _mihomo_server_hysteria2_porthopping_unit_file }}"
+  register: _mihomo_server_hysteria2_unit_stat
+
 - name: stop and disable the hysteria2 port hopping unit
+  when: _mihomo_server_hysteria2_unit_stat.stat.exists
   ansible.builtin.systemd_service:
     name: "{{ _mihomo_server_hysteria2_porthopping_unit }}"
     state: stopped
     enabled: false
-  failed_when: false
 
 - name: remove the hysteria2 port hopping unit file
   ansible.builtin.file:
     path: "{{ _mihomo_server_hysteria2_porthopping_unit_file }}"
     state: absent
   notify:
-    - systemctl daemon-reload
+    - mihomo_server daemon-reload
 
 - name: remove the hysteria2 port hopping nftables rules
   ansible.builtin.file:
     path: "{{ _mihomo_server_hysteria2_porthopping_nft_file }}"
     state: absent
 
+- name: check whether nft is installed before deleting any leftover table
+  ansible.builtin.stat:
+    path: /usr/sbin/nft
+  register: _mihomo_server_nft_binary
+
 # The unit's ExecStop removes the table on a normal stop.  Delete it directly
 # as well for the interrupted-run case where the unit file is already gone.
 - name: remove the live hysteria2 port hopping nftables table
+  when: _mihomo_server_nft_binary.stat.exists
   ansible.builtin.command:
     argv:
       - /usr/sbin/nft
@@ -34,5 +45,5 @@
       - inet
       - "{{ _mihomo_server_hysteria2_porthopping_table }}"
   register: _mihomo_server_hysteria2_porthopping_table_removed
-  changed_when: _mihomo_server_hysteria2_porthopping_table_removed.rc == 0
+  changed_when: (_mihomo_server_hysteria2_porthopping_table_removed.rc | default(1)) == 0
   failed_when: false

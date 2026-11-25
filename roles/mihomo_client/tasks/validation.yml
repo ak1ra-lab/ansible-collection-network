@@ -30,16 +30,21 @@
   ansible.builtin.assert:
     that:
       - mihomo_client_etc_dir is ansible.builtin.match('^/')
+      - mihomo_client_binary is ansible.builtin.match('^/')
       - mihomo_client_config_template | length > 0
+      - mihomo_client_mixed_port is not boolean
       - mihomo_client_mixed_port | int > 0
       - mihomo_client_mixed_port | int < 65536
+      - mihomo_client_external_ui_url is ansible.builtin.match('^$|^https?://')
     fail_msg: |
       mihomo_client profile settings are invalid:
-        mihomo_client_etc_dir must be an absolute path
-        (got: {{ mihomo_client_etc_dir }})
+        mihomo_client_etc_dir and mihomo_client_binary must be absolute paths
+        (etc_dir={{ mihomo_client_etc_dir }}, binary={{ mihomo_client_binary }})
         mihomo_client_config_template must be a non-empty template path
-        mihomo_client_mixed_port must be within 1..65535
+        mihomo_client_mixed_port must be an integer within 1..65535
         (got: {{ mihomo_client_mixed_port }})
+        mihomo_client_external_ui_url must be empty or an http(s) URL
+        (got: {{ mihomo_client_external_ui_url }})
     quiet: true
 
 - name: validate the mihomo_client rule provider source

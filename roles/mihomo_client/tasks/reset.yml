@@ -18,19 +18,22 @@
 # /etc/resolv.conf content that predates the deploy is not restored, and on
 # a host without systemd-resolved the static file stays in place.
 
+- name: collect the systemd service facts
+  ansible.builtin.service_facts:
+
 - name: stop and disable mihomo.service
+  when: "'mihomo.service' in ansible_facts['services']"
   ansible.builtin.systemd_service:
     name: mihomo.service
     state: stopped
     enabled: false
-  failed_when: false
 
 - name: remove the mihomo.service unit file
   ansible.builtin.file:
     path: /etc/systemd/system/mihomo.service
     state: absent
   notify:
-    - systemctl daemon-reload
+    - mihomo_client daemon-reload
 
 - name: remove the mihomo client profile
   ansible.builtin.file:
@@ -52,13 +55,10 @@
     path: "{{ _mihomo_client_modules_file }}"
     state: absent
 
-- name: collect the systemd service facts
-  ansible.builtin.service_facts:
-
 - name: restore the distro /etc/resolv.conf stub symlink
   when:
     - mihomo_client_dns_manage_resolv_conf | ansible.builtin.bool
-    - "'systemd-resolved.service' in ansible_facts.services"
+    - "'systemd-resolved.service' in ansible_facts['services']"
   ansible.builtin.file:
     src: "{{ _mihomo_client_resolved_stub_resolv_conf }}"
     dest: "{{ _mihomo_client_resolv_conf }}"
@@ -68,7 +68,7 @@
 - name: re-enable and start systemd-resolved
   when:
     - mihomo_client_dns_manage_resolved | ansible.builtin.bool
-    - "'systemd-resolved.service' in ansible_facts.services"
+    - "'systemd-resolved.service' in ansible_facts['services']"
   ansible.builtin.systemd_service:
     name: systemd-resolved.service
     state: started

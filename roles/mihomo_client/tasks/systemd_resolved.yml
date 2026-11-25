@@ -19,7 +19,7 @@
 - name: stop and disable systemd-resolved (stub listener on 127.0.0.53:53)
   when:
     - mihomo_client_dns_manage_resolved | ansible.builtin.bool
-    - "'systemd-resolved.service' in ansible_facts.services"
+    - "'systemd-resolved.service' in ansible_facts['services']"
   ansible.builtin.systemd_service:
     name: systemd-resolved.service
     state: stopped

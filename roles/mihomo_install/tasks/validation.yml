@@ -30,13 +30,19 @@
       (got: {{ mihomo_install_microarch }})
     quiet: true
 
-- name: validate mihomo_install_binary
+- name: validate mihomo_install paths and repository
   ansible.builtin.assert:
     that:
       - mihomo_install_binary is ansible.builtin.match('^/')
+      - mihomo_install_tmp_dir is ansible.builtin.match('^/')
+      - >-
+        (mihomo_install_package_src | length > 0)
+        or (mihomo_install_repo is ansible.builtin.match('^[^/\s]+/[^/\s]+$'))
     fail_msg: >-
-      mihomo_install_binary must be an absolute path
-      (got: {{ mihomo_install_binary }})
+      mihomo_install_binary and mihomo_install_tmp_dir must be absolute paths,
+      and mihomo_install_repo must be owner/repo when package_src is empty
+      (binary={{ mihomo_install_binary }}, tmp_dir={{ mihomo_install_tmp_dir }},
+      repo={{ mihomo_install_repo }})
     quiet: true
 
 - name: "validate the mihomo_install release asset (mihomo_install_enabled: true)"
@@ -49,7 +55,7 @@
     fail_msg: |
       a supported architecture (x86_64/aarch64/...) is required unless
       mihomo_install_package_src overrides the release lookup
-        detected architecture: {{ ansible_facts.architecture | default('unknown') }}
+        detected architecture: {{ ansible_facts['architecture'] | default('unknown') }}
         package_src:           {{ mihomo_install_package_src | default('') }}
     quiet: true
 

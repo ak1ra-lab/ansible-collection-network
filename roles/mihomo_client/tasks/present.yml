@@ -18,6 +18,8 @@
   ansible.builtin.user:
     name: "{{ mihomo_client_user }}"
     group: "{{ mihomo_client_group }}"
+    shell: /usr/sbin/nologin
+    create_home: false
     system: true
     state: present
 
@@ -63,18 +65,37 @@
   ansible.builtin.set_fact:
     _mihomo_client_artifact_file: >-
       {{ lookup('ansible.builtin.file', selfhost_file) | ansible.builtin.from_yaml }}
+  no_log: true
+  register: _mihomo_client_artifact_reads
   loop: "{{ mihomo_client_selfhost_files }}"
   loop_control:
     loop_var: selfhost_file
     label: "{{ selfhost_file | ansible.builtin.basename }}"
-  register: _mihomo_client_artifact_reads
+
+- name: validate loaded self-hosted artifact file shape
+  when: mihomo_client_selfhost_files | length > 0
+  ansible.builtin.assert:
+    that:
+      - artifact_read['ansible_facts']['_mihomo_client_artifact_file'] is mapping
+      - "'proxies' in artifact_read['ansible_facts']['_mihomo_client_artifact_file']"
+      - artifact_read['ansible_facts']['_mihomo_client_artifact_file']['proxies'] is sequence
+      - artifact_read['ansible_facts']['_mihomo_client_artifact_file']['proxies'] is not string
+    fail_msg: >-
+      self-hosted artifact file {{ artifact_read.selfhost_file }} must be a YAML
+      mapping containing a 'proxies' list.
+    quiet: true
+  no_log: true
+  loop: "{{ _mihomo_client_artifact_reads.results | default([]) }}"
+  loop_control:
+    loop_var: artifact_read
+    label: "{{ artifact_read.selfhost_file | ansible.builtin.basename }}"
 
 - name: set the effective self-hosted node list
   ansible.builtin.set_fact:
     _mihomo_client_selfhost_nodes: >-
       {{ ({'proxies': mihomo_client_selfhost_proxies
                      + (_mihomo_client_artifact_reads.results | default([])
-                        | map(attribute='ansible_facts._mihomo_client_artifact_file.proxies', default=[])
+                        | map(attribute='ansible_facts._mihomo_client_artifact_file.proxies')
                         | ansible.builtin.flatten),
           'selfhost_pattern': _mihomo_client_selfhost_pattern,
           'chain': {'enabled': mihomo_client_selfhost_chain_enabled,
@@ -82,75 +103,88 @@
                     'suffix': mihomo_client_selfhost_chain_suffix,
                     'dialers': mihomo_client_selfhost_chain_dialers,
                     'default_dialer': mihomo_client_selfhost_chain_default_dialer,
-                    'udp': mihomo_client_selfhost_chain_udp}}
+                    'udp': mihomo_client_selfhost_chain_udp }}
          | ak1ra_lab.network.mihomo_selfhost_proxies)['proxies'] }}
+  no_log: true
+
+# HTTP/SOCKS5 chain-only landings (or explicit dialer-proxy nodes) always
+# receive a dialer-proxy even when mihomo_client_selfhost_chain_enabled is
+# false; guard against dialer-proxy self-recursion on the plain profile.
+- name: validate selfhost-tier and airport providers for chained self-hosted nodes
+  when:
+    - >-
+      _mihomo_client_selfhost_nodes
+      | selectattr('dialer-proxy', 'defined')
+      | list | length > 0
+  ansible.builtin.assert:
+    that:
+      - >-
+        (mihomo_client_selfhost_tier | ansible.builtin.bool)
+        or (mihomo_client_config_template != _mihomo_client_default_config_template)
+      - mihomo_client_proxy_providers | length > 0
+    fail_msg: >-
+      self-hosted nodes carrying dialer-proxy (including HTTP/SOCKS5 chain-only
+      landings) require mihomo_client_selfhost_tier: true (or a custom template)
+      and at least one proxy provider to avoid dialer self-recursion.
+    quiet: true
 
 - name: generate the Clash API secret and persist it
   ansible.builtin.import_tasks: generate_api_secret.yml
 
 - name: template the mihomo client profile
-  no_log: true
   ansible.builtin.template:
     src: "{{ mihomo_client_config_template }}"
     dest: "{{ mihomo_client_etc_dir }}/config.yaml"
     owner: "{{ mihomo_client_user }}"
     group: "{{ mihomo_client_group }}"
     mode: "0640"
+  no_log: true
   notify:
-    - systemctl restart mihomo.service
+    - mihomo_client restart mihomo.service
 
 - name: template the self-hosted provider
-  no_log: true
   ansible.builtin.template:
     src: etc/mihomo/providers/selfhost.yaml.j2
     dest: "{{ _mihomo_client_selfhost_provider }}"
     owner: "{{ mihomo_client_user }}"
     group: "{{ mihomo_client_group }}"
     mode: "0640"
+  no_log: true
   notify:
-    - systemctl restart mihomo.service
+    - mihomo_client restart mihomo.service
 
 - name: ensure the controller-local artifacts directory exists
   when: mihomo_client_local_artifacts_dir | length > 0
-  delegate_to: localhost
   become: false
   ansible.builtin.file:
     path: "{{ mihomo_client_local_artifacts_dir }}"
     state: directory
     mode: "0750"
+  delegate_to: localhost
 
 - name: template the mihomo client profile locally
   when: mihomo_client_local_artifacts_dir | length > 0
-  delegate_to: localhost
   become: false
-  no_log: true
   ansible.builtin.template:
     src: "{{ mihomo_client_config_template }}"
     dest: "{{ mihomo_client_local_artifacts_dir }}/{{ inventory_hostname }}.config.yml"
     mode: "0600"
+  delegate_to: localhost
+  no_log: true
 
 - name: template the mihomo client subscription profile locally
   when:
     - mihomo_client_local_artifacts_dir | length > 0
     - mihomo_client_rule_provider_base_url | length > 0
-  delegate_to: localhost
   become: false
-  no_log: true
-  vars:
-    _mihomo_client_subscription_render: true
   ansible.builtin.template:
     src: "{{ mihomo_client_config_template }}"
     dest: "{{ mihomo_client_local_artifacts_dir }}/{{ inventory_hostname }}.subscription.yml"
     mode: "0600"
-
-# Before the service starts: free the systemd-resolved stub port and take
-# over /etc/resolv.conf (see tasks/systemd_resolved.yml).
-- name: resolve the local DNS stub conflict (systemd-resolved, :53)
-  when:
-    - >-
-      (mihomo_client_dns_manage_resolved | ansible.builtin.bool)
-      or (mihomo_client_dns_manage_resolv_conf | ansible.builtin.bool)
-  ansible.builtin.import_tasks: systemd_resolved.yml
+  delegate_to: localhost
+  no_log: true
+  vars:
+    _mihomo_client_subscription_render: true
 
 - name: persist the tun kernel module at boot
   ansible.builtin.template:
@@ -165,14 +199,15 @@
   ansible.posix.sysctl:
     name: "{{ param.name }}"
     value: "{{ param.value }}"
+    state: present
     sysctl_file: "{{ _mihomo_client_sysctl_file }}"
     sysctl_set: true
     reload: true
   loop:
     - name: net.ipv4.ip_forward
-      value: "{{ mihomo_client_sysctl_ip_forward | int }}"
+      value: "{{ mihomo_client_sysctl_ip_forward | ansible.builtin.bool | int }}"
     - name: net.ipv4.conf.all.rp_filter
-      value: "{{ mihomo_client_sysctl_rp_filter | int }}"
+      value: "{{ mihomo_client_sysctl_rp_filter | ansible.builtin.bool | int }}"
   loop_control:
     loop_var: param
     label: "{{ param.name }}"
@@ -183,6 +218,11 @@
     path: "{{ _mihomo_client_sysctl_file }}"
     state: absent
 
+- name: check whether mihomo.service unit already exists
+  ansible.builtin.stat:
+    path: /etc/systemd/system/mihomo.service
+  register: _mihomo_client_unit_pre_stat
+
 - name: template the mihomo.service unit
   ansible.builtin.template:
     src: etc/systemd/system/mihomo.service.j2
@@ -191,19 +231,34 @@
     group: root
     mode: "0644"
   notify:
-    - systemctl daemon-reload
-    - systemctl restart mihomo.service
+    - mihomo_client daemon-reload
+    - mihomo_client restart mihomo.service
 
+# Validate as the mihomo service user BEFORE taking over host DNS so a broken
+# profile never strands the host without DNS and extracted caches keep service ownership.
 - name: validate the deployed mihomo profile
   ansible.builtin.command:
     argv:
+      - runuser
+      - -u
+      - "{{ mihomo_client_user }}"
+      - --
       - "{{ mihomo_client_binary }}"
       - -t
       - -d
       - "{{ mihomo_client_etc_dir }}"
   changed_when: false
 
+# Immediately before starting mihomo: free the systemd-resolved stub port and
+# take over /etc/resolv.conf (see tasks/systemd_resolved.yml).
+- name: resolve the local DNS stub conflict (systemd-resolved, :53)
+  when: >-
+    (mihomo_client_dns_manage_resolved | ansible.builtin.bool)
+    or (mihomo_client_dns_manage_resolv_conf | ansible.builtin.bool)
+  ansible.builtin.import_tasks: systemd_resolved.yml
+
 - name: ensure mihomo.service is enabled and started
+  when: not (ansible_check_mode and not _mihomo_client_unit_pre_stat.stat.exists)
   ansible.builtin.systemd_service:
     name: mihomo.service
     state: started

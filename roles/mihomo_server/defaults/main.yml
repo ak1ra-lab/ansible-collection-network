@@ -212,8 +212,8 @@ mihomo_server_anytls_jls_rate_limit: 0
 # packets.  Invalid schemes fail listener startup (mihomo -t does not check
 # them), so the role validates the syntax before rendering.
 mihomo_server_anytls_padding_scheme: ""
-# Client uTLS fingerprint.  Empty falls back to Go's standard-library TLS
-# fingerprint; "chrome" keeps the generated node closer to browser traffic.
+# Client uTLS fingerprint (must not be empty; "chrome" keeps the generated
+# node closer to browser traffic).
 mihomo_server_anytls_client_fingerprint: "chrome"
 # Client idle-session handling (mihomo defaults: 30/30/0).  A positive
 # min_idle_session keeps warm sessions on high-RTT links at the cost of
@@ -255,10 +255,10 @@ mihomo_server_extra_listeners: []
 # them with the service group (0640 root:mihomo).
 mihomo_server_tls_dir: /etc/mihomo/tls
 mihomo_server_tls_certificate_path: >-
-  {{ (mihomo_server_tls_dir ~ '/fullchain.pem')
+  {{ ('%s/fullchain.pem' | format(mihomo_server_tls_dir))
      if mihomo_server_tls_source_certificate_path | length > 0 else '' }}
 mihomo_server_tls_key_path: >-
-  {{ (mihomo_server_tls_dir ~ '/privkey.pem')
+  {{ ('%s/privkey.pem' | format(mihomo_server_tls_dir))
      if mihomo_server_tls_source_key_path | length > 0 else '' }}
 
 # Optional source pair on the target.  Set both to let the role copy the

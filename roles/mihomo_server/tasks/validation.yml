@@ -18,28 +18,39 @@
       (got: {{ mihomo_server_state }})
     quiet: true
 
-- name: "validate the mihomo_server identity (mihomo_server_state: present)"
+- name: "validate the mihomo_server identity and output paths (mihomo_server_state: present)"
   when: mihomo_server_state == 'present'
   ansible.builtin.assert:
     that:
       - mihomo_server_hostname | length > 0
       - mihomo_server_region | length > 0
       - mihomo_server_region is not ansible.builtin.search('\s')
+      - mihomo_server_binary is ansible.builtin.match('^/')
+      - mihomo_server_log_level in ['silent', 'error', 'warning', 'info', 'debug']
+      - mihomo_server_local_artifacts_dir is string
+      - mihomo_server_local_artifacts_dir | trim | length > 0
+      - mihomo_server_host_vars_file is string
+      - mihomo_server_host_vars_file | trim | length > 0
     fail_msg: |
-      mihomo_server identity is invalid:
+      mihomo_server identity, log level, or output paths are invalid:
         mihomo_server_hostname must not be empty (got: {{ mihomo_server_hostname }})
         mihomo_server_region must be a non-empty, whitespace-free token
         (e.g. US/HK) that the client region regex can match
         (got: {{ mihomo_server_region }})
+        mihomo_server_binary must be an absolute path (got: {{ mihomo_server_binary }})
+        mihomo_server_log_level must be silent|error|warning|info|debug
+        (got: {{ mihomo_server_log_level }})
+        mihomo_server_local_artifacts_dir and mihomo_server_host_vars_file
+        must be non-empty paths
     quiet: true
 
 - name: validate mihomo_server_user_count
   ansible.builtin.assert:
     that:
       - mihomo_server_user_count | int >= 1
-      - mihomo_server_user_count | int <= 10
+      - mihomo_server_user_count | int <= (mihomo_server_user_names | length)
     fail_msg: >-
-      mihomo_server_user_count must be within 1..10
+      mihomo_server_user_count must be within 1..{{ mihomo_server_user_names | length }}
       (got: {{ mihomo_server_user_count }})
     quiet: true
 
@@ -99,12 +110,22 @@
       - mihomo_server_anytls_jls_users | ansible.builtin.type_debug == 'list'
       - mihomo_server_anytls_jls_rate_limit | int >= 0
       - mihomo_server_anytls_padding_scheme is string
+      - mihomo_server_anytls_client_fingerprint is string
+      - >-
+        not (mihomo_server_enable_anytls | ansible.builtin.bool)
+        or (mihomo_server_anytls_client_fingerprint | trim | length > 0)
+      - mihomo_server_anytls_idle_session_check_interval | int >= 1
+      - mihomo_server_anytls_idle_session_timeout | int >= 1
+      - mihomo_server_anytls_min_idle_session | int >= 0
     fail_msg: |
       mihomo_server anytls options are invalid:
         security_mode must be certificate or jls (got: {{ mihomo_server_anytls_security_mode }})
         jls_dest/jls_sni/padding_scheme must be strings,
-        jls_alpn/jls_users must be lists, and jls_rate_limit must be >= 0
-        (got: {{ mihomo_server_anytls_jls_rate_limit }})
+        jls_alpn/jls_users must be lists, jls_rate_limit must be >= 0
+        (got: {{ mihomo_server_anytls_jls_rate_limit }}),
+        client_fingerprint must be non-empty when anytls is enabled, and
+        idle_session_check_interval (>= 1), idle_session_timeout (>= 1),
+        min_idle_session (>= 0) must be valid integers
     quiet: true
 
 - name: validate the mihomo_server listener and client option types
@@ -154,21 +175,37 @@
   ansible.builtin.assert:
     that:
       - mihomo_server_enable_hysteria2 | ansible.builtin.bool
+      - _hop_range_match
+      - _hop_start >= 1
+      - _hop_end <= 65535
+      - _hop_start <= _hop_end
       - >-
-        (mihomo_server_hysteria2_port_hopping_range | string)
-        is ansible.builtin.match('^[0-9]{1,5}(-[0-9]{1,5})?$')
-      - >-
-        (mihomo_server_hysteria2_port_hopping_interval | string)
-        is ansible.builtin.match('^[0-9]{1,5}(-[0-9]{1,5})?$')
+        (mihomo_server_hysteria2_port | int) < _hop_start
+        or (mihomo_server_hysteria2_port | int) > _hop_end
+      - _hop_interval_match
+      - _hop_interval_start >= 5
+      - _hop_interval_start <= _hop_interval_end
     fail_msg: |
       mihomo_server Hysteria2 port hopping is invalid:
         port hopping requires mihomo_server_enable_hysteria2 (got:
         {{ mihomo_server_enable_hysteria2 }})
-        range must be N or N-M (got:
-        {{ mihomo_server_hysteria2_port_hopping_range }})
-        interval must be N or N-M (got:
+        range must be N or N-M within 1..65535 (start <= end) and must not
+        overlap mihomo_server_hysteria2_port ({{ mihomo_server_hysteria2_port }})
+        (got: {{ mihomo_server_hysteria2_port_hopping_range }})
+        interval must be N or N-M with min >= 5 and start <= end (got:
         {{ mihomo_server_hysteria2_port_hopping_interval }})
     quiet: true
+  vars:
+    _hop_range_str: "{{ mihomo_server_hysteria2_port_hopping_range | string }}"
+    _hop_range_match: "{{ _hop_range_str is ansible.builtin.match('^[0-9]{1,5}(-[0-9]{1,5})?$') }}"
+    _hop_parts: "{{ _hop_range_str.split('-') if _hop_range_match else ['0'] }}"
+    _hop_start: "{{ _hop_parts[0] | int }}"
+    _hop_end: "{{ _hop_parts[-1] | int }}"
+    _hop_interval_str: "{{ mihomo_server_hysteria2_port_hopping_interval | string }}"
+    _hop_interval_match: "{{ _hop_interval_str is ansible.builtin.match('^[0-9]{1,5}(-[0-9]{1,5})?$') }}"
+    _hop_interval_parts: "{{ _hop_interval_str.split('-') if _hop_interval_match else ['0'] }}"
+    _hop_interval_start: "{{ _hop_interval_parts[0] | int }}"
+    _hop_interval_end: "{{ _hop_interval_parts[-1] | int }}"
 
 - name: "validate the mihomo_server shadowsocks listener (mihomo_server_state: present)"
   when:

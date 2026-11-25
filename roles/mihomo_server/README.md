@@ -70,8 +70,9 @@ firewall exception.
 - For Hysteria2 port hopping, the host must accept the UDP hop range (cloud
   security group/local firewall); the role installs `nftables` and loads a
   dedicated nat table.
-- Control node: `ak1ra_lab.general` (>= 0.4.0) for `github_releases_info` and
-  the `random_*` lookups; Galaxy resolves it from the collection dependencies.
+- Control node: `ak1ra_lab.general` (>= 0.4.0) for the `random_*` lookups
+  (`random_password`, `random_base64_key`, `random_uuid`); Galaxy resolves it
+  from the collection dependencies.
 
 ## What it deploys
 
@@ -356,11 +357,10 @@ yet).
 
 ### AnyTLS
 
-The generated AnyTLS client node sets `client-fingerprint` (default
-`chrome`) and the idle-session knobs.  Leaving the fingerprint empty makes
-mihomo use Go's standard-library TLS fingerprint, which is a weaker match for
-browser traffic.  A positive `mihomo_server_anytls_min_idle_session` keeps
-warm sessions on high-RTT links at the cost of keeping connections open.
+The generated AnyTLS client node requires a non-empty `client-fingerprint`
+(default `chrome`) and sets the idle-session knobs.  A positive
+`mihomo_server_anytls_min_idle_session` keeps warm sessions on high-RTT links
+at the cost of keeping connections open.
 AnyTLS has no REALITY support; keep it as a TLS/TCP fallback rather than a
 REALITY replacement.
 

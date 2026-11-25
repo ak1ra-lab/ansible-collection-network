@@ -36,8 +36,9 @@
     group: root
     mode: "0644"
   notify:
-    - systemctl restart ansible-mihomo-hysteria2.service
+    - mihomo_server restart ansible-mihomo-hysteria2.service
 
+# No native module syntax-checks standalone nftables rule files.
 - name: validate the hysteria2 port hopping nftables rules
   when: mihomo_server_hysteria2_port_hopping_enabled | ansible.builtin.bool
   ansible.builtin.command:
@@ -48,6 +49,12 @@
       - "{{ _mihomo_server_hysteria2_porthopping_nft_file }}"
   changed_when: false
 
+- name: check whether the hysteria2 port hopping unit already exists
+  when: mihomo_server_hysteria2_port_hopping_enabled | ansible.builtin.bool
+  ansible.builtin.stat:
+    path: "{{ _mihomo_server_hysteria2_porthopping_unit_file }}"
+  register: _mihomo_server_hysteria2_unit_pre_stat
+
 - name: template the hysteria2 port hopping unit
   when: mihomo_server_hysteria2_port_hopping_enabled | ansible.builtin.bool
   ansible.builtin.template:
@@ -57,11 +64,13 @@
     group: root
     mode: "0644"
   notify:
-    - systemctl daemon-reload
-    - systemctl restart ansible-mihomo-hysteria2.service
+    - mihomo_server daemon-reload
+    - mihomo_server restart ansible-mihomo-hysteria2.service
 
 - name: ensure the hysteria2 port hopping unit is enabled and started
-  when: mihomo_server_hysteria2_port_hopping_enabled | ansible.builtin.bool
+  when:
+    - mihomo_server_hysteria2_port_hopping_enabled | ansible.builtin.bool
+    - not (ansible_check_mode and not (_mihomo_server_hysteria2_unit_pre_stat.stat.exists | default(false)))
   ansible.builtin.systemd_service:
     name: "{{ _mihomo_server_hysteria2_porthopping_unit }}"
     state: started

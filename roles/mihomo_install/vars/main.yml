@@ -33,7 +33,7 @@ _mihomo_install_asset_arch_map:
   s390x: s390x
 _mihomo_install_asset_arch: >-
   {{ _mihomo_install_asset_arch_map.get(
-       ansible_facts.architecture | default(''), '') }}
+       ansible_facts['architecture'] | default(''), '') }}
 
 # Microarchitecture token passed to github_releases_info (empty = portable
 # baseline build).  `auto` uses the level detected by ak1ra_lab.general.
@@ -52,9 +52,9 @@ _mihomo_install_microarch_resolved: >-
 # variant assets are admitted and github_releases_info prefers the requested
 # level.
 _mihomo_install_asset_name_regex: >-
-  {{ ('^mihomo-linux-' ~ _mihomo_install_asset_arch ~ '(?:-v[0-9])?-v\d+(?:\.\d+)+\.gz$')
+  {{ ('^mihomo-linux-%s(?:-v[0-9])?-v\d+(?:\.\d+)+\.gz$' | format(_mihomo_install_asset_arch))
      if _mihomo_install_microarch_resolved | length > 0
-     else ('^mihomo-linux-' ~ _mihomo_install_asset_arch ~ '-v\d+(?:\.\d+)+\.gz$') }}
+     else ('^mihomo-linux-%s-v\d+(?:\.\d+)+\.gz$' | format(_mihomo_install_asset_arch)) }}
 
 # `mihomo_install_version` without a leading `v`, for installed-version
 # comparisons.

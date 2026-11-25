@@ -1,4 +1,5 @@
 #!/bin/sh
+# {{ ansible_managed | default('Ansible managed') }}
 # Managed by ak1ra_lab.network.mihomo_server - do not edit.
 #
 # The external certificate renewal tool runs every executable in its deploy
@@ -7,8 +8,10 @@
 # certificate material (the in-process reload is not reliable for this).
 set -eu
 
+{% for _tls_dir in [mihomo_server_tls_dir, mihomo_server_tls_certificate_path | ansible.builtin.dirname, mihomo_server_tls_key_path | ansible.builtin.dirname] | ansible.builtin.unique %}
 install -d -m 0750 -o root -g {{ mihomo_server_group | ansible.builtin.quote }} \
-  {{ mihomo_server_tls_dir | ansible.builtin.quote }}
+  {{ _tls_dir | ansible.builtin.quote }}
+{% endfor %}
 install -m 0640 -o root -g {{ mihomo_server_group | ansible.builtin.quote }} \
   {{ mihomo_server_tls_source_certificate_path | ansible.builtin.quote }} \
   {{ mihomo_server_tls_certificate_path | ansible.builtin.quote }}

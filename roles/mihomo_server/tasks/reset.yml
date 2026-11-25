@@ -18,19 +18,22 @@
 - name: remove the hysteria2 port hopping setup
   ansible.builtin.import_tasks: hysteria2_port_hopping_absent.yml
 
+- name: collect systemd service facts
+  ansible.builtin.service_facts:
+
 - name: stop and disable mihomo.service
+  when: "'mihomo.service' in ansible_facts['services']"
   ansible.builtin.systemd_service:
     name: mihomo.service
     state: stopped
     enabled: false
-  failed_when: false
 
 - name: remove the mihomo.service unit file
   ansible.builtin.file:
     path: /etc/systemd/system/mihomo.service
     state: absent
   notify:
-    - systemctl daemon-reload
+    - mihomo_server daemon-reload
 
 - name: remove the mihomo server configuration
   ansible.builtin.file:

@@ -15,6 +15,8 @@
   ansible.builtin.user:
     name: "{{ mihomo_server_user }}"
     group: "{{ mihomo_server_group }}"
+    shell: /usr/sbin/nologin
+    create_home: false
     system: true
     state: present
 
@@ -51,24 +53,29 @@
   ansible.builtin.import_tasks: hysteria2_port_hopping.yml
 
 - name: template the mihomo server configuration locally
-  delegate_to: localhost
   become: false
-  no_log: true
   ansible.builtin.template:
     src: etc/mihomo/config.yaml.j2
     dest: "{{ mihomo_server_local_artifacts_dir }}/{{ inventory_hostname }}.config.yml"
     mode: "0600"
+  delegate_to: localhost
+  no_log: true
 
 - name: template the mihomo server configuration
-  no_log: true
   ansible.builtin.template:
     src: etc/mihomo/config.yaml.j2
     dest: "{{ mihomo_server_etc_dir }}/config.yaml"
     owner: "{{ mihomo_server_user }}"
     group: "{{ mihomo_server_group }}"
     mode: "0640"
+  no_log: true
   notify:
-    - systemctl restart mihomo.service
+    - mihomo_server restart mihomo.service
+
+- name: check whether mihomo.service unit already exists
+  ansible.builtin.stat:
+    path: /etc/systemd/system/mihomo.service
+  register: _mihomo_server_unit_pre_stat
 
 - name: template the mihomo.service unit
   ansible.builtin.template:
@@ -78,12 +85,18 @@
     group: root
     mode: "0644"
   notify:
-    - systemctl daemon-reload
-    - systemctl restart mihomo.service
+    - mihomo_server daemon-reload
+    - mihomo_server restart mihomo.service
 
+# Run mihomo -t as the mihomo service user so TLS certificate/key permission
+# errors (e.g. 0600 root:root) are caught before systemd starts the unit.
 - name: validate the deployed mihomo server configuration
   ansible.builtin.command:
     argv:
+      - runuser
+      - -u
+      - "{{ mihomo_server_user }}"
+      - --
       - "{{ mihomo_server_binary }}"
       - -t
       - -d
@@ -91,6 +104,7 @@
   changed_when: false
 
 - name: ensure mihomo.service is enabled and started
+  when: not (ansible_check_mode and not _mihomo_server_unit_pre_stat.stat.exists)
   ansible.builtin.systemd_service:
     name: mihomo.service
     state: started

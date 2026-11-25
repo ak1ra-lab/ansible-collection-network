@@ -32,7 +32,7 @@
     loop_var: data_file
     label: "{{ data_file.name }}"
   notify:
-    - systemctl restart mihomo.service
+    - mihomo_client restart mihomo.service
 
 - name: download a profile data file from its source URL
   when:
@@ -54,7 +54,7 @@
     index_var: index
     label: "{{ data_file.name }}"
   notify:
-    - systemctl restart mihomo.service
+    - mihomo_client restart mihomo.service
 
 - name: resolve the release assets of the profile data files
   when:
@@ -69,12 +69,12 @@
   # github_releases_info resolves exactly one release asset (with its
   # checksum) per call, so every data file gets its own call (the list
   # currently holds BundleMRS.7z only).
+  register: _mihomo_client_data_releases
   loop: "{{ _mihomo_client_data_files }}"
   loop_control:
     loop_var: data_file
     index_var: index
     label: "{{ data_file.name }}"
-  register: _mihomo_client_data_releases
 
 - name: download the profile data files
   when: release is not ansible.builtin.skipped
@@ -91,4 +91,4 @@
     loop_var: release
     label: "{{ release.data_file.name }}"
   notify:
-    - systemctl restart mihomo.service
+    - mihomo_client restart mihomo.service
