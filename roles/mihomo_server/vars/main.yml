@@ -19,6 +19,17 @@ mihomo_server_group: mihomo
 mihomo_server_etc_dir: /etc/mihomo
 mihomo_server_binary: /usr/local/bin/mihomo
 
+# Hysteria2 port hopping artifacts (opt-in).  The table is loaded by a
+# dedicated oneshot unit instead of a /etc/nftables.d drop-in, so the role
+# never flushes or takes over the host's nftables.service ruleset.
+_mihomo_server_hysteria2_porthopping_table: ansible_mihomo_hysteria2
+_mihomo_server_hysteria2_porthopping_nft_dir: "{{ mihomo_server_etc_dir }}/nftables"
+_mihomo_server_hysteria2_porthopping_nft_file: >-
+  {{ _mihomo_server_hysteria2_porthopping_nft_dir }}/hysteria2-port-hopping.nft
+_mihomo_server_hysteria2_porthopping_unit: ansible-mihomo-hysteria2.service
+_mihomo_server_hysteria2_porthopping_unit_file: >-
+  /etc/systemd/system/{{ _mihomo_server_hysteria2_porthopping_unit }}
+
 # Predefined user pool for credential auto-generation (first N names).
 mihomo_server_user_names:
   - alice
@@ -65,6 +76,9 @@ _mihomo_server_spec: >-
       'hysteria2_obfs_password': mihomo_server_hysteria2_obfs_password,
       'hysteria2_masquerade_enabled': mihomo_server_hysteria2_masquerade_enabled,
       'hysteria2_masquerade_url': mihomo_server_hysteria2_masquerade_url,
+      'hysteria2_port_hopping_enabled': mihomo_server_hysteria2_port_hopping_enabled,
+      'hysteria2_port_hopping_range': mihomo_server_hysteria2_port_hopping_range,
+      'hysteria2_port_hopping_interval': mihomo_server_hysteria2_port_hopping_interval,
       'enable_vless': mihomo_server_enable_vless,
       'vless_port': mihomo_server_vless_port,
       'vless_users': mihomo_server_vless_users,

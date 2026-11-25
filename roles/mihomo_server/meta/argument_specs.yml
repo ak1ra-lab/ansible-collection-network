@@ -92,7 +92,10 @@ argument_specs:
         default: true
         required: false
       mihomo_server_hysteria2_port:
-        description: hysteria2 listener port.
+        description: >-
+          hysteria2 listener port. 443/udp is usually free when the host's web
+          server only uses TCP 80/443 and is a common camouflage choice; check
+          that no HTTP/3/QUIC listener owns it first.
         type: int
         default: 9444
         required: false
@@ -141,6 +144,35 @@ argument_specs:
           TLS handshake target like the REALITY/JLS dest.
         type: str
         default: https://www.bing.com
+        required: false
+      mihomo_server_hysteria2_port_hopping_enabled:
+        description: >-
+          Enable Hysteria2 port hopping. The listener keeps
+          mihomo_server_hysteria2_port; an opt-in nftables table DNATs
+          mihomo_server_hysteria2_port_hopping_range to it, and the generated
+          client nodes use ports plus hop-interval.
+        type: bool
+        default: false
+        required: false
+      mihomo_server_hysteria2_port_hopping_range:
+        description: >-
+          One contiguous UDP port or port range (N or N-M) that clients hop
+          over.  Keep it small (a few hundred ports) and clear of another
+          enabled listener port; the DNAT rule steals every matching UDP
+          packet from a service bound inside the range.  Prefer a range below
+          the usual Linux ephemeral range (32768-60999).  Open it in the
+          cloud security group yourself.
+        type: str
+        default: "20000-20100"
+        required: false
+      mihomo_server_hysteria2_port_hopping_interval:
+        description: >-
+          Client hop interval in seconds, or a min-max range such as 15-45.
+          The default randomizes each hop around the upstream 30-second
+          default so it does not form a fixed, fingerprintable period. mihomo
+          requires at least 5 seconds.
+        type: str
+        default: "15-45"
         required: false
       mihomo_server_enable_vless:
         description: Enable the vless listener.

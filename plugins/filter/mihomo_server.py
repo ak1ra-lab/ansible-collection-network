@@ -15,7 +15,8 @@ to keep consistent in YAML:
 * ``mihomo_server_client_proxies`` - the clash-format client nodes, named
   ``<client_node_prefix>-<REGION>-<host>[-<user>]-<proto>`` (the default
   ``selfhost`` prefix is what the client's ``selfhost|自建`` tag and region
-  regex groups pick up).
+  regex groups pick up).  Hysteria2 port hopping switches the node from
+  ``port`` to mihomo's ``ports`` plus ``hop-interval``.
 
 TLS is manual certificate/key paths (mihomo has no built-in ACME), except
 VLESS REALITY, which uses a borrowed ``dest`` handshake and an X25519
@@ -53,7 +54,9 @@ description:
     entries.
   - C(mihomo_server_client_proxies) returns the clash-format client nodes for
     the same server contract, named C(<prefix>-<REGION>-<host>[-<user>]-<proto>)
-    so the mihomo client region groups pick them up.
+    so the mihomo client region groups pick them up.  With Hysteria2 port
+    hopping enabled, the node uses C(ports) and C(hop-interval) instead of
+    C(port).
   - The canonical input contract, including listener, TLS, REALITY, JLS, and
     padding options, is defined by the role's argument specs in
     C(roles/mihomo_server/meta/argument_specs.yml) and rendered in the
@@ -112,6 +115,9 @@ LISTENER_TAGS = {
     "proxy": "proxy-in",
 }
 ANYTLS_SECURITY_MODES = ("certificate", "jls")
+# mihomo clamps a Hysteria2 hop interval below 5 seconds to 5; reject such a
+# value up front instead of silently changing the client behaviour.
+HYSTERIA2_MIN_HOP_INTERVAL = 5
 
 _BASE_DEFAULTS: dict[str, Any] = {
     "log_level": "warning",
@@ -132,6 +138,9 @@ _BASE_DEFAULTS: dict[str, Any] = {
     "hysteria2_obfs_password": "",
     "hysteria2_masquerade_enabled": True,
     "hysteria2_masquerade_url": "https://www.bing.com",
+    "hysteria2_port_hopping_enabled": False,
+    "hysteria2_port_hopping_range": "20000-20100",
+    "hysteria2_port_hopping_interval": "15-45",
     "enable_vless": True,
     "vless_port": 9445,
     "vless_users": [],
@@ -239,6 +248,62 @@ def _validate_hysteria2_obfs_masquerade(config: dict[str, Any]) -> None:
             "hysteria2_obfs_enabled and hysteria2_masquerade_enabled cannot both be enabled: "
             "salamander obfuscation breaks standard QUIC, so HTTP/3 masquerade is unreachable"
         )
+
+
+def _parse_port_range(value: Any, key: str) -> tuple[int, int, str]:
+    """Parse one contiguous port range (``N`` or ``N-M``) and canonicalize it."""
+    if isinstance(value, int) and not isinstance(value, bool):
+        value = str(value)
+    if not isinstance(value, str):
+        _fail(f"{key} must be a port or port range string, got {type(value).__name__}")
+    value = value.strip()
+    match = re.fullmatch(r"([0-9]{1,5})(?:-([0-9]{1,5}))?", value)
+    if not match:
+        _fail(f"{key} must be a single port or contiguous port range (e.g. 20000-20100), got {value!r}")
+    low = int(match.group(1))
+    high = int(match.group(2) or low)
+    if not 1 <= low <= high <= 65535:
+        _fail(f"{key} must satisfy 1 <= start <= end <= 65535, got {value!r}")
+    return low, high, f"{low}-{high}" if low != high else str(low)
+
+
+def _hysteria2_port_hopping_enabled(config: dict[str, Any]) -> bool:
+    return _truthy(config["hysteria2_port_hopping_enabled"])
+
+
+def _hysteria2_port_hopping_range(config: dict[str, Any]) -> str:
+    return _parse_port_range(config["hysteria2_port_hopping_range"], "hysteria2_port_hopping_range")[2]
+
+
+def _hysteria2_hop_interval(config: dict[str, Any]) -> str:
+    value = config["hysteria2_port_hopping_interval"]
+    if value is None or (isinstance(value, str) and not value.strip()):
+        value = "30"
+    low, _high, canonical = _parse_port_range(value, "hysteria2_port_hopping_interval")
+    if low < HYSTERIA2_MIN_HOP_INTERVAL:
+        _fail(f"hysteria2_port_hopping_interval must be at least {HYSTERIA2_MIN_HOP_INTERVAL} seconds, got {value!r}")
+    return canonical
+
+
+def _validate_hysteria2_port_hopping(
+    config: dict[str, Any],
+    enabled: list[str],
+    ports: dict[int, str],
+) -> None:
+    if not _hysteria2_port_hopping_enabled(config):
+        return
+    if "hysteria2" not in enabled:
+        _fail("hysteria2_port_hopping_enabled requires enable_hysteria2")
+    low, high, _ = _parse_port_range(config["hysteria2_port_hopping_range"], "hysteria2_port_hopping_range")
+    _hysteria2_hop_interval(config)
+    for port, owner in ports.items():
+        if owner == "hysteria2":
+            continue
+        if low <= port <= high:
+            _fail(
+                f"hysteria2_port_hopping_range {low}-{high} overlaps {owner} port {port}; "
+                "the DNAT rule is UDP-only but the range must stay clear of every other listener"
+            )
 
 
 def _split_host_port(value: str, key: str) -> tuple[str, int]:
@@ -506,7 +571,7 @@ def _hysteria2_obfs_password(config: dict[str, Any]) -> str:
     return password
 
 
-def _validate_ports_unique(config: dict[str, Any], enabled: list[str]) -> None:
+def _validate_ports_unique(config: dict[str, Any], enabled: list[str]) -> dict[int, str]:
     ports: dict[int, str] = {}
     for protocol in enabled:
         port = config[f"{protocol}_port"]
@@ -529,6 +594,7 @@ def _validate_ports_unique(config: dict[str, Any], enabled: list[str]) -> None:
                 f"{ports[port]}; enabled listeners must bind distinct ports"
             )
         ports[port] = f"extra_listeners[{index}]"
+    return ports
 
 
 def _shadowsocks_listener(config: dict[str, Any]) -> dict[str, Any]:
@@ -675,7 +741,8 @@ def _proxy_listener(config: dict[str, Any]) -> dict[str, Any]:
 def _build_listeners(
     config: dict[str, Any], enabled: list[str], anytls_mode: str, alpn: list[str]
 ) -> list[dict[str, Any]]:
-    _validate_ports_unique(config, enabled)
+    ports = _validate_ports_unique(config, enabled)
+    _validate_hysteria2_port_hopping(config, enabled, ports)
 
     builders = {
         "shadowsocks": lambda: _shadowsocks_listener(config),
@@ -720,6 +787,12 @@ def mihomo_server_config(config: dict[str, Any] | None = None) -> dict[str, Any]
             ``hysteria2_obfs_enabled`` and ``hysteria2_masquerade_enabled``
             are mutually exclusive: salamander obfuscation breaks standard
             QUIC, so the HTTP/3 masquerade cannot be reached.
+
+            With ``hysteria2_port_hopping_enabled``, the hysteria2 listener
+            stays on ``hysteria2_port``; the role's nftables DNAT forwards
+            ``hysteria2_port_hopping_range`` to it.  The range must be one
+            contiguous range, must not overlap another listener port, and
+            ``hysteria2_port_hopping_interval`` must be at least 5 seconds.
 
             Users use one uniform input shape for every protocol:
             ``[{name, password, uuid?}]`` - ``password`` is required for
@@ -796,17 +869,27 @@ def _hysteria2_client_proxies(
     _validate_hysteria2_obfs_masquerade(config)
     obfs_enabled = _truthy(config["hysteria2_obfs_enabled"])
     obfs_password = _hysteria2_obfs_password(config) if obfs_enabled else ""
+    hopping = _hysteria2_port_hopping_enabled(config)
+    hopping_range = _hysteria2_port_hopping_range(config) if hopping else ""
+    hop_interval = _hysteria2_hop_interval(config) if hopping else ""
     proxies: list[dict[str, Any]] = []
     for user in _users(config, "hysteria2"):
         proxy: dict[str, Any] = {
             "name": f"{prefix}-{user['name']}-hy2",
             "type": "hysteria2",
             "server": hostname,
-            "port": config["hysteria2_port"],
             "password": user["password"],
             "sni": hostname,
             "skip-cert-verify": False,
         }
+        if hopping:
+            # mihomo ignores `port` when `ports` is present; emit only the
+            # hop range so the generated node cannot silently fall back to
+            # the fixed listener port.
+            proxy["ports"] = hopping_range
+            proxy["hop-interval"] = hop_interval
+        else:
+            proxy["port"] = config["hysteria2_port"]
         if obfs_enabled:
             proxy["obfs"] = "salamander"
             proxy["obfs-password"] = obfs_password
@@ -969,6 +1052,11 @@ def mihomo_server_client_proxies(
     without bandwidth lets mihomo fall back to BBR; clients that want Brutal
     set their own ``up``/``down`` in the client profile.
 
+    With ``hysteria2_port_hopping_enabled``, the Hysteria2 node emits
+    ``ports`` (the hop range) and ``hop-interval`` instead of ``port``:
+    mihomo ignores ``port`` when ``ports`` is set, and the server-side DNAT
+    rule forwards the range to the fixed ``hysteria2_port``.
+
     AnyTLS nodes carry ``client-fingerprint`` and the idle-session knobs from
     the ``anytls_*`` keys; an empty fingerprint keeps mihomo's fallback to
     Go's standard-library TLS, which is rarely what a browser looks like.
@@ -1020,6 +1108,8 @@ def mihomo_server_client_proxies(
     for protocol in enabled:
         _validate_port(c, protocol)
     anytls_mode = _anytls_security_mode(c, enabled)
+    ports = _validate_ports_unique(c, enabled)
+    _validate_hysteria2_port_hopping(c, enabled, ports)
 
     builders = {
         "shadowsocks": lambda: _shadowsocks_client_proxies(c, prefix, hostname),

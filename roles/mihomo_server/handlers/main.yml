@@ -4,6 +4,11 @@
   ansible.builtin.systemd_service:
     daemon_reload: true
 
+- name: systemctl restart ansible-mihomo-hysteria2.service
+  ansible.builtin.systemd_service:
+    name: ansible-mihomo-hysteria2.service
+    state: restarted
+
 - name: systemctl restart mihomo.service
   ansible.builtin.systemd_service:
     name: mihomo.service

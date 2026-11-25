@@ -394,6 +394,91 @@ def test_hysteria2_server_bandwidth_is_optional() -> None:
     assert "ignore-client-bandwidth" not in hy2
 
 
+def test_hysteria2_port_hopping_keeps_the_listener_on_the_fixed_port() -> None:
+    config = mihomo_server_config(
+        all_protocols(
+            hysteria2_port_hopping_enabled=True,
+            hysteria2_port_hopping_range="20000-20010",
+            hysteria2_port_hopping_interval="5-10",
+        )
+    )
+    hy2 = next(listener for listener in config["listeners"] if listener["name"] == "hysteria2-in")
+    assert hy2["port"] == 9444
+    assert "ports" not in hy2
+
+
+def test_hysteria2_port_hopping_range_may_include_the_listener_port() -> None:
+    config = mihomo_server_config(
+        all_protocols(
+            hysteria2_port_hopping_enabled=True,
+            hysteria2_port_hopping_range="9444-9444",
+        )
+    )
+    hy2 = next(listener for listener in config["listeners"] if listener["name"] == "hysteria2-in")
+    assert hy2["port"] == 9444
+
+
+def test_hysteria2_port_hopping_requires_the_hysteria2_listener() -> None:
+    with pytest.raises(AnsibleFilterError, match="requires enable_hysteria2"):
+        mihomo_server_config(
+            server_spec(
+                enable_shadowsocks=True,
+                shadowsocks_password="c2VydmVyLXBhc3M=",
+                hysteria2_port_hopping_enabled=True,
+            )
+        )
+
+
+def test_hysteria2_port_hopping_rejects_another_listener_port() -> None:
+    with pytest.raises(AnsibleFilterError, match="overlaps shadowsocks port 9442"):
+        mihomo_server_config(
+            all_protocols(
+                hysteria2_port_hopping_enabled=True,
+                hysteria2_port_hopping_range="9000-9500",
+            )
+        )
+
+
+def test_hysteria2_port_hopping_rejects_an_extra_listener_port() -> None:
+    with pytest.raises(AnsibleFilterError, match=r"overlaps extra_listeners\[0\] port 20005"):
+        mihomo_server_config(
+            server_spec(
+                enable_shadowsocks=True,
+                shadowsocks_password="c2VydmVyLXBhc3M=",
+                enable_hysteria2=True,
+                hysteria2_users=[{"name": "alice", "password": "hy2-pw"}],
+                hysteria2_port_hopping_enabled=True,
+                hysteria2_port_hopping_range="20000-20010",
+                extra_listeners=[{"name": "socks-in", "type": "socks", "port": 20005}],
+            )
+        )
+
+
+@pytest.mark.parametrize(
+    "value",
+    ["", "abc", "0-10", "10-5", "70000", "20000,30000", "20000/30000"],
+)
+def test_hysteria2_port_hopping_range_validation(value: str) -> None:
+    with pytest.raises(AnsibleFilterError, match="hysteria2_port_hopping_range"):
+        mihomo_server_config(
+            all_protocols(
+                hysteria2_port_hopping_enabled=True,
+                hysteria2_port_hopping_range=value,
+            )
+        )
+
+
+@pytest.mark.parametrize("value", ["4", "10-5", "70000", "abc", "5,10"])
+def test_hysteria2_port_hopping_interval_validation(value: str) -> None:
+    with pytest.raises(AnsibleFilterError, match="hysteria2_port_hopping_interval"):
+        mihomo_server_config(
+            all_protocols(
+                hysteria2_port_hopping_enabled=True,
+                hysteria2_port_hopping_interval=value,
+            )
+        )
+
+
 def test_anytls_padding_scheme() -> None:
     config = mihomo_server_config(all_protocols(anytls_padding_scheme="stop=8"))
     anytls = next(listener for listener in config["listeners"] if listener["name"] == "anytls-in")
@@ -823,6 +908,54 @@ def test_hysteria2_client_bandwidth_is_never_emitted() -> None:
     assert "up" not in hy2
     assert "down" not in hy2
     assert hy2["alpn"] == ["h3"]
+
+
+def test_hysteria2_port_hopping_client_node() -> None:
+    proxies = client_config(
+        hysteria2_port_hopping_enabled=True,
+        hysteria2_port_hopping_range="20000-20010",
+        hysteria2_port_hopping_interval="5-10",
+    )["proxies"]
+    hy2 = next(proxy for proxy in proxies if proxy["name"].endswith("-hy2"))
+    assert hy2["ports"] == "20000-20010"
+    assert hy2["hop-interval"] == "5-10"
+    assert "port" not in hy2
+
+
+def test_hysteria2_port_hopping_interval_defaults_to_a_random_range() -> None:
+    proxies = client_config(
+        hysteria2_port_hopping_enabled=True,
+        hysteria2_port_hopping_range="20000-20010",
+    )["proxies"]
+    hy2 = next(proxy for proxy in proxies if proxy["name"].endswith("-hy2"))
+    assert hy2["hop-interval"] == "15-45"
+
+
+def test_hysteria2_port_hopping_client_canonicalizes_values() -> None:
+    proxies = client_config(
+        hysteria2_port_hopping_enabled=True,
+        hysteria2_port_hopping_range="20000-20000",
+        hysteria2_port_hopping_interval=30,
+    )["proxies"]
+    hy2 = next(proxy for proxy in proxies if proxy["name"].endswith("-hy2"))
+    assert hy2["ports"] == "20000"
+    assert hy2["hop-interval"] == "30"
+
+
+def test_hysteria2_port_hopping_client_requires_the_hysteria2_listener() -> None:
+    with pytest.raises(AnsibleFilterError, match="requires enable_hysteria2"):
+        client_config(
+            enable_hysteria2=False,
+            hysteria2_port_hopping_enabled=True,
+        )
+
+
+def test_hysteria2_port_hopping_client_rejects_another_listener_port() -> None:
+    with pytest.raises(AnsibleFilterError, match="overlaps shadowsocks port 9442"):
+        client_config(
+            hysteria2_port_hopping_enabled=True,
+            hysteria2_port_hopping_range="9000-9500",
+        )
 
 
 def test_client_proxies_validate_ports() -> None:

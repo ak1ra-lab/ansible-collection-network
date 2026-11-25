@@ -1,0 +1,38 @@
+---
+# tasks/hysteria2_port_hopping_absent.yml - remove the opt-in Hysteria2 port
+# hopping unit, ruleset and live table.  Shared by the disabled branch of
+# tasks/hysteria2_port_hopping.yml and tasks/reset.yml, so it must tolerate a
+# host where the feature was never enabled (no unit, no nftables package).
+
+- name: stop and disable the hysteria2 port hopping unit
+  ansible.builtin.systemd_service:
+    name: "{{ _mihomo_server_hysteria2_porthopping_unit }}"
+    state: stopped
+    enabled: false
+  failed_when: false
+
+- name: remove the hysteria2 port hopping unit file
+  ansible.builtin.file:
+    path: "{{ _mihomo_server_hysteria2_porthopping_unit_file }}"
+    state: absent
+  notify:
+    - systemctl daemon-reload
+
+- name: remove the hysteria2 port hopping nftables rules
+  ansible.builtin.file:
+    path: "{{ _mihomo_server_hysteria2_porthopping_nft_file }}"
+    state: absent
+
+# The unit's ExecStop removes the table on a normal stop.  Delete it directly
+# as well for the interrupted-run case where the unit file is already gone.
+- name: remove the live hysteria2 port hopping nftables table
+  ansible.builtin.command:
+    argv:
+      - /usr/sbin/nft
+      - delete
+      - table
+      - inet
+      - "{{ _mihomo_server_hysteria2_porthopping_table }}"
+  register: _mihomo_server_hysteria2_porthopping_table_removed
+  changed_when: _mihomo_server_hysteria2_porthopping_table_removed.rc == 0
+  failed_when: false

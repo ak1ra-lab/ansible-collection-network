@@ -1,0 +1,9 @@
+---
+minor_changes:
+  - The ``mihomo_server`` role adds opt-in Hysteria2 port hopping.  The
+    listener stays on ``mihomo_server_hysteria2_port`` while a dedicated
+    nftables table DNATs ``mihomo_server_hysteria2_port_hopping_range`` to it,
+    and the generated client nodes use mihomo's ``ports`` plus
+    ``hop-interval`` fields.  The hop interval defaults to a randomized
+    15-45 second range instead of a fixed period.  This helps when an ISP
+    blocks or throttles UDP on a specific destination port.

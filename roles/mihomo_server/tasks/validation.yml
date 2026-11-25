@@ -147,6 +147,29 @@
       mihomo_server_hysteria2_masquerade_enabled: false when enabling obfs.
     quiet: true
 
+- name: "validate the mihomo_server hysteria2 port hopping settings (mihomo_server_state: present)"
+  when:
+    - mihomo_server_state == 'present'
+    - mihomo_server_hysteria2_port_hopping_enabled | ansible.builtin.bool
+  ansible.builtin.assert:
+    that:
+      - mihomo_server_enable_hysteria2 | ansible.builtin.bool
+      - >-
+        (mihomo_server_hysteria2_port_hopping_range | string)
+        is ansible.builtin.match('^[0-9]{1,5}(-[0-9]{1,5})?$')
+      - >-
+        (mihomo_server_hysteria2_port_hopping_interval | string)
+        is ansible.builtin.match('^[0-9]{1,5}(-[0-9]{1,5})?$')
+    fail_msg: |
+      mihomo_server Hysteria2 port hopping is invalid:
+        port hopping requires mihomo_server_enable_hysteria2 (got:
+        {{ mihomo_server_enable_hysteria2 }})
+        range must be N or N-M (got:
+        {{ mihomo_server_hysteria2_port_hopping_range }})
+        interval must be N or N-M (got:
+        {{ mihomo_server_hysteria2_port_hopping_interval }})
+    quiet: true
+
 - name: "validate the mihomo_server shadowsocks listener (mihomo_server_state: present)"
   when:
     - mihomo_server_state == 'present'

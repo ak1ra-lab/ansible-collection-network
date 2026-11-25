@@ -1,0 +1,69 @@
+---
+# tasks/hysteria2_port_hopping.yml - opt-in Hysteria2 port hopping.
+#
+# The mihomo listener stays on mihomo_server_hysteria2_port.  A dedicated
+# nftables table DNATs the client-visible UDP range to that port, and the
+# generated client nodes use `ports` + `hop-interval`.  The table is loaded by
+# a role-owned oneshot unit rather than an /etc/nftables.d drop-in so this
+# role does not enable, flush or otherwise take over the host's
+# nftables.service ruleset.
+
+- name: remove the hysteria2 port hopping setup when disabled
+  when: not (mihomo_server_hysteria2_port_hopping_enabled | ansible.builtin.bool)
+  ansible.builtin.import_tasks: hysteria2_port_hopping_absent.yml
+
+- name: ensure nftables is installed for hysteria2 port hopping
+  when: mihomo_server_hysteria2_port_hopping_enabled | ansible.builtin.bool
+  ansible.builtin.package:
+    name: nftables
+    state: present
+
+- name: ensure the hysteria2 port hopping nftables directory exists
+  when: mihomo_server_hysteria2_port_hopping_enabled | ansible.builtin.bool
+  ansible.builtin.file:
+    path: "{{ _mihomo_server_hysteria2_porthopping_nft_dir }}"
+    owner: root
+    group: root
+    mode: "0755"
+    state: directory
+
+- name: template the hysteria2 port hopping nftables rules
+  when: mihomo_server_hysteria2_port_hopping_enabled | ansible.builtin.bool
+  ansible.builtin.template:
+    src: etc/mihomo/nftables/hysteria2-port-hopping.nft.j2
+    dest: "{{ _mihomo_server_hysteria2_porthopping_nft_file }}"
+    owner: root
+    group: root
+    mode: "0644"
+  notify:
+    - systemctl restart ansible-mihomo-hysteria2.service
+
+- name: validate the hysteria2 port hopping nftables rules
+  when: mihomo_server_hysteria2_port_hopping_enabled | ansible.builtin.bool
+  ansible.builtin.command:
+    argv:
+      - /usr/sbin/nft
+      - -c
+      - -f
+      - "{{ _mihomo_server_hysteria2_porthopping_nft_file }}"
+  changed_when: false
+
+- name: template the hysteria2 port hopping unit
+  when: mihomo_server_hysteria2_port_hopping_enabled | ansible.builtin.bool
+  ansible.builtin.template:
+    src: etc/systemd/system/ansible-mihomo-hysteria2.service.j2
+    dest: "{{ _mihomo_server_hysteria2_porthopping_unit_file }}"
+    owner: root
+    group: root
+    mode: "0644"
+  notify:
+    - systemctl daemon-reload
+    - systemctl restart ansible-mihomo-hysteria2.service
+
+- name: ensure the hysteria2 port hopping unit is enabled and started
+  when: mihomo_server_hysteria2_port_hopping_enabled | ansible.builtin.bool
+  ansible.builtin.systemd_service:
+    name: "{{ _mihomo_server_hysteria2_porthopping_unit }}"
+    state: started
+    enabled: true
+    daemon_reload: true

@@ -15,6 +15,9 @@
     path: "{{ mihomo_server_tls_renewal_hook_path }}"
     state: absent
 
+- name: remove the hysteria2 port hopping setup
+  ansible.builtin.import_tasks: hysteria2_port_hopping_absent.yml
+
 - name: stop and disable mihomo.service
   ansible.builtin.systemd_service:
     name: mihomo.service

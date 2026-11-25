@@ -15,6 +15,8 @@
         - /etc/mihomo/config.yaml
         - /etc/systemd/system/mihomo.service
         - /tmp/molecule-mihomo-server-hook/mihomo-server.sh
+        - /etc/mihomo/nftables/hysteria2-port-hopping.nft
+        - /etc/systemd/system/ansible-mihomo-hysteria2.service
       register: _mihomo_server_artifacts_after
       loop_control:
         label: "{{ item }}"
@@ -28,6 +30,31 @@
         fail_msg: >-
           leftover mihomo_server artifacts:
           {{ _mihomo_server_artifacts_after.results | selectattr('stat.exists') | map(attribute='item') | list }}
+        quiet: true
+
+    - name: collect the port hopping unit state after teardown
+      ansible.builtin.command:
+        argv: [/usr/bin/systemctl, is-active, ansible-mihomo-hysteria2.service]
+      changed_when: false
+      failed_when: false
+      register: _mihomo_server_porthopping_active_after
+
+    - name: collect the remaining nftables tables after teardown
+      ansible.builtin.command:
+        argv: [/usr/sbin/nft, list, tables]
+      changed_when: false
+      failed_when: false
+      register: _mihomo_server_nft_tables_after
+
+    - name: assert the port hopping unit and table are gone
+      ansible.builtin.assert:
+        that:
+          - _mihomo_server_porthopping_active_after.stdout | default('') != 'active'
+          - "'ansible_mihomo_hysteria2' not in (_mihomo_server_nft_tables_after.stdout | default(''))"
+        fail_msg: >-
+          the hysteria2 port hopping unit and table must be removed, got
+          unit: {{ _mihomo_server_porthopping_active_after.stdout | default('') }}
+          tables: {{ _mihomo_server_nft_tables_after.stdout | default('') }}
         quiet: true
 
     - name: collect the retained TLS copies

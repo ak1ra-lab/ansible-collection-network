@@ -21,6 +21,58 @@
         fail_msg: "mihomo.service must be active, got: {{ _mihomo_server_active.stdout }}"
         quiet: true
 
+    - name: collect the hysteria2 port hopping unit state
+      ansible.builtin.command:
+        argv: [/usr/bin/systemctl, is-active, ansible-mihomo-hysteria2.service]
+      changed_when: false
+      register: _mihomo_server_porthopping_active
+
+    - name: collect the hysteria2 port hopping unit enablement
+      ansible.builtin.command:
+        argv: [/usr/bin/systemctl, is-enabled, ansible-mihomo-hysteria2.service]
+      changed_when: false
+      register: _mihomo_server_porthopping_enabled
+
+    - name: collect the hysteria2 port hopping nftables table
+      ansible.builtin.command:
+        argv: [/usr/sbin/nft, list, table, inet, ansible_mihomo_hysteria2]
+      changed_when: false
+      register: _mihomo_server_porthopping_table
+
+    - name: assert the port hopping unit and DNAT table are live
+      ansible.builtin.assert:
+        that:
+          - _mihomo_server_porthopping_active.stdout == 'active'
+          - _mihomo_server_porthopping_enabled.stdout == 'enabled'
+          - "'udp dport 20000-20010' in _mihomo_server_porthopping_table.stdout"
+          - "'redirect to :9444' in _mihomo_server_porthopping_table.stdout"
+        fail_msg: >-
+          the Hysteria2 port hopping unit must be active and enabled and the
+          table must DNAT 20000-20010/UDP to 9444, got unit:
+          {{ _mihomo_server_porthopping_active.stdout }}
+          ({{ _mihomo_server_porthopping_enabled.stdout }}) table:
+          {{ _mihomo_server_porthopping_table.stdout }}
+        quiet: true
+
+    - name: collect the port hopping artifacts
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop:
+        - /etc/mihomo/nftables/hysteria2-port-hopping.nft
+        - /etc/systemd/system/ansible-mihomo-hysteria2.service
+      register: _mihomo_server_porthopping_files
+      loop_control:
+        label: "{{ item }}"
+
+    - name: assert the port hopping artifacts are installed
+      ansible.builtin.assert:
+        that:
+          - _mihomo_server_porthopping_files.results | selectattr('stat.exists') | list | length == 2
+        fail_msg: >-
+          the port hopping nftables rules and unit must be installed, got:
+          {{ _mihomo_server_porthopping_files.results | map(attribute='stat') | list }}
+        quiet: true
+
     - name: collect the deployed TLS material
       ansible.builtin.stat:
         path: "{{ item }}"
@@ -96,9 +148,11 @@
           - _mihomo_server_udp.stdout is ansible.builtin.search(':9444')
           - _mihomo_server_tcp.stdout is ansible.builtin.search(':9445')
           - _mihomo_server_tcp.stdout is ansible.builtin.search(':9447')
+          - _mihomo_server_udp.stdout is not ansible.builtin.search(':2000[0-9]')
         fail_msg: >-
           the enabled listeners must be bound (ss 9442/trojan 9443/hy2 9444/
-          vless 9445/anytls 9447), got TCP: {{ _mihomo_server_tcp.stdout }}
+          vless 9445/anytls 9447) and the hop range must not be bound
+          natively, got TCP: {{ _mihomo_server_tcp.stdout }}
           UDP: {{ _mihomo_server_udp.stdout }}
         quiet: true
 
@@ -127,6 +181,8 @@
           - _mihomo_server_config_data['listeners'][2]['users'] is mapping
           - _mihomo_server_config_data['listeners'][2]['certificate'] == '/etc/mihomo/tls/fullchain.pem'
           - _mihomo_server_config_data['listeners'][2]['private-key'] == '/etc/mihomo/tls/privkey.pem'
+          - _mihomo_server_config_data['listeners'][2]['port'] == 9444
+          - "'ports' not in _mihomo_server_config_data['listeners'][2]"
           - _mihomo_server_config_data['listeners'][3]['users'] | length == 2
           - _mihomo_server_config_data['listeners'][3]['users'][0]['flow'] == 'xtls-rprx-vision'
           - "'certificate' not in _mihomo_server_config_data['listeners'][3]"
@@ -186,6 +242,19 @@
           the generated anytls node must carry client-fingerprint and the
           idle-session knobs, got:
           {{ _mihomo_server_proxies_data['proxies'][7] | ansible.builtin.to_json }}
+        quiet: true
+
+    - name: assert the hysteria2 nodes use the hop range instead of a fixed port
+      ansible.builtin.assert:
+        that:
+          - _mihomo_server_proxies_data['proxies'][3]['ports'] == '20000-20010'
+          - _mihomo_server_proxies_data['proxies'][3]['hop-interval'] == '5-10'
+          - "'port' not in _mihomo_server_proxies_data['proxies'][3]"
+          - _mihomo_server_proxies_data['proxies'][4]['ports'] == '20000-20010'
+        fail_msg: >-
+          the generated hysteria2 nodes must use ports and hop-interval, got:
+          {{ _mihomo_server_proxies_data['proxies'][3] | ansible.builtin.to_json }}
+          {{ _mihomo_server_proxies_data['proxies'][4] | ansible.builtin.to_json }}
         quiet: true
 
     - name: assert the vless REALITY node advertises the post-quantum key exchange

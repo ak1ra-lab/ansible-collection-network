@@ -68,6 +68,11 @@ mihomo_server_trojan_port: 9443
 mihomo_server_trojan_users: []
 
 mihomo_server_enable_hysteria2: true
+# 443/udp is usually free when the host's web server only listens on TCP
+# 80/443, and is a common camouflage choice for Hysteria2.  It conflicts with
+# a local HTTP/3/QUIC listener; the role keeps 9444 in the default block so a
+# deployment never collides with one silently.  Override per host after
+# checking that 443/udp is free.
 mihomo_server_hysteria2_port: 9444
 # Users: [{name, password}] (generated when empty)
 mihomo_server_hysteria2_users: []
@@ -88,6 +93,27 @@ mihomo_server_hysteria2_masquerade_enabled: true
 # file:///var/www.  The target must be reachable from the VPS and should not
 # redirect.
 mihomo_server_hysteria2_masquerade_url: "https://www.bing.com"
+# Hysteria2 port hopping (opt-in).  The client picks a random destination port
+# from the range and hops periodically; the listener stays on
+# mihomo_server_hysteria2_port, and the role DNATs the UDP range to it with
+# nftables (mihomo's listener has no built-in port-range redirect like the
+# official Hysteria server).  The range is one contiguous port or port range,
+# must stay clear of every other enabled listener port, and is also emitted as
+# `ports` on the generated client nodes.  This helps against ISP blocking or
+# throttling that targets a single UDP port; it does not help when all UDP is
+# throttled.  Open the range in the cloud security group yourself.
+#
+# Keep the range small (a few hundred ports is plenty) and below the usual
+# Linux ephemeral range (32768-60999): the DNAT rule matches every incoming
+# UDP packet in the range, so a UDP service bound inside it would stop
+# receiving traffic.  Large ranges are also a wider cloud-firewall opening.
+mihomo_server_hysteria2_port_hopping_enabled: false
+mihomo_server_hysteria2_port_hopping_range: "20000-20100"
+# Client hop interval in seconds, or a min-max range (e.g. "15-45"); mihomo
+# requires at least 5 seconds.  A fixed interval is easier to fingerprint, so
+# the default randomizes each hop around the upstream 30s default.  Shorter
+# intervals recover faster from a blocked port; longer intervals reduce churn.
+mihomo_server_hysteria2_port_hopping_interval: "15-45"
 
 mihomo_server_enable_vless: true
 mihomo_server_vless_port: 9445

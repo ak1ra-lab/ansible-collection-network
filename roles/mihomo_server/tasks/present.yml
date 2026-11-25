@@ -47,6 +47,9 @@
 - name: generate credentials and client artifacts
   ansible.builtin.import_tasks: generate_credentials.yml
 
+- name: configure hysteria2 port hopping
+  ansible.builtin.import_tasks: hysteria2_port_hopping.yml
+
 - name: template the mihomo server configuration locally
   delegate_to: localhost
   become: false
