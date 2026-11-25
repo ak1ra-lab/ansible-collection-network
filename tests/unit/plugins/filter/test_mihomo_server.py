@@ -999,7 +999,16 @@ def test_client_proxies_validate_alpn_method_and_obfs_password() -> None:
     with pytest.raises(AnsibleFilterError, match="shadowsocks_method"):
         client_config(shadowsocks_method="   ")
     with pytest.raises(AnsibleFilterError, match="hysteria2_obfs_password"):
-        client_config(hysteria2_obfs_enabled=True, hysteria2_obfs_password="")
+        client_config(hysteria2_obfs_enabled=True, hysteria2_obfs_password="", hysteria2_masquerade_enabled=False)
+
+
+def test_hysteria2_client_obfs_and_masquerade_are_mutually_exclusive() -> None:
+    with pytest.raises(AnsibleFilterError, match="masquerade"):
+        client_config(
+            hysteria2_obfs_enabled=True,
+            hysteria2_obfs_password="obfs-pw",
+            hysteria2_masquerade_enabled=True,
+        )
 
 
 def test_user_names_strip_surrounding_whitespace() -> None:

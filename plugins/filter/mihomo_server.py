@@ -557,6 +557,7 @@ def _trojan_listener(config: dict[str, Any]) -> dict[str, Any]:
 
 
 def _hysteria2_listener(config: dict[str, Any], alpn: list[str]) -> dict[str, Any]:
+    _validate_hysteria2_obfs_masquerade(config)
     listener: dict[str, Any] = {
         "name": LISTENER_TAGS["hysteria2"],
         "type": "hysteria2",
@@ -675,8 +676,6 @@ def _build_listeners(
     config: dict[str, Any], enabled: list[str], anytls_mode: str, alpn: list[str]
 ) -> list[dict[str, Any]]:
     _validate_ports_unique(config, enabled)
-    if "hysteria2" in enabled:
-        _validate_hysteria2_obfs_masquerade(config)
 
     builders = {
         "shadowsocks": lambda: _shadowsocks_listener(config),
@@ -794,6 +793,7 @@ def _trojan_client_proxies(config: dict[str, Any], prefix: str, hostname: str) -
 def _hysteria2_client_proxies(
     config: dict[str, Any], prefix: str, hostname: str, alpn: list[str]
 ) -> list[dict[str, Any]]:
+    _validate_hysteria2_obfs_masquerade(config)
     obfs_enabled = _truthy(config["hysteria2_obfs_enabled"])
     obfs_password = _hysteria2_obfs_password(config) if obfs_enabled else ""
     proxies: list[dict[str, Any]] = []
