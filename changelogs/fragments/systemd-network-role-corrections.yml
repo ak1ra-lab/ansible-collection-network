@@ -1,0 +1,16 @@
+---
+minor_changes:
+  - Make ``systemd_netns_verify_url`` a role default so inventory can
+    select its own exit-IP verification endpoint
+  - Document per-bridge and per-namespace-link options in the role argument
+    specs
+bugfixes:
+  - Make ``systemd_bridge`` teardown idempotent when handing a physical
+    interface back to DHCP or static addressing, and reload active
+    NetworkManager before restarting networkd
+  - Run read-only ``systemd_netns`` probes in check mode, match hook ownership
+    exactly during teardown, and handle both cgroup layouts
+  - Validate namespace link and bridge inputs, disable IPv6 before bringing
+    up veth links, and apply pending handlers before verifying connectivity
+  - Teach the ``networkd_conflicts`` filter to honor negated ``Name=`` matches,
+    handle empty ownership markers, and reject malformed inputs

@@ -68,13 +68,13 @@ Install the released collection from Ansible Galaxy:
 ansible-galaxy collection install ak1ra_lab.network
 ```
 
-Or pin it in a consumer `requirements.yml`:
+Or set the minimum version in a consumer `requirements.yml`:
 
 ```yaml
 ---
 collections:
   - name: ak1ra_lab.network
-    version: ">=0.4.0"
+    version: ">=0.5.0"
 ```
 
 ```shell
@@ -106,10 +106,7 @@ releases are limited to compatible fixes.
 - The `galaxy.yml` version, the Git tag (`vX.Y.Z`), and the changelog release
   must match for every release.
 
-Release order for the `ak1ra_lab` collections:
-
-1. `ak1ra_lab.general 0.4.0`
-2. `ak1ra_lab.network 0.4.0` (depends on general `>=0.4.0`)
+See the [porting guide](CHANGELOG.rst) before upgrading from 0.4.0.
 
 ## Playbooks
 

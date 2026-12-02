@@ -1,0 +1,17 @@
+---
+bugfixes:
+  - Render ``cloud_init`` drop-ins without extraneous whitespace and create
+    the drop-in directory only when managing a file
+  - Match netplan MAC addresses per definition and account for
+    ``/run/netplan`` shadowing persistent YAML files
+  - Read cloud-init networking settings as YAML in ``netplan_static``,
+    keep cloud-init netplan files in the conflict scan when takeover is
+    disabled, and skip backing up files in check mode
+  - Gather missing ``netplan_static`` network facts, recalculate the default
+    gateway on each invocation, and reject CIDR masks in fields that take a
+    bare IPv4 address
+  - Start ``systemd-resolved`` before pointing the resolver at it and restore
+    the resolver path without deleting it first or starting an inactive
+    service during teardown
+  - Reject CIDR masks and whitespace in ``systemd_resolved`` nameserver
+    entries, and continue to allow the optional ``#server-name`` suffix

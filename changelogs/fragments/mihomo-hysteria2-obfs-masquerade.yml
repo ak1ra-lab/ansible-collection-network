@@ -1,6 +1,5 @@
 ---
-minor_changes:
-  - The ``mihomo_server`` role rejects enabling Hysteria2 salamander
-    obfuscation together with HTTP/3 masquerade.  Obfuscation makes the
-    listener incompatible with standard QUIC, so the masquerade content
-    cannot be reached.
+breaking_changes:
+  - Hysteria2 salamander obfuscation and HTTP/3 masquerade are mutually
+    exclusive. If you enable ``mihomo_server_hysteria2_obfs_enabled``, set
+    ``mihomo_server_hysteria2_masquerade_enabled`` to ``false`` before deploying.

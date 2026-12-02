@@ -1,0 +1,12 @@
+---
+release_summary: >-
+  Add Mihomo chain proxying, a generic HTTP/SOCKS5 listener, HTTP rule
+  providers and GUI subscription profiles, Hysteria2 port hopping, and VLESS
+  REALITY hybrid key exchange support. Improve check mode, validation, and
+  teardown across the networking roles. Update consumers of generated
+  Mihomo artifacts for the new ``.yml`` filenames. The collection still requires
+  ``ansible-core >= 2.19.0`` and ``ak1ra_lab.general >= 0.4.0``.
+security_fixes:
+  - Exclude workspace-local ``.aws`` and ``.codex`` directories from collection tarballs
+bugfixes:
+  - Exclude generated role and plugin reference pages from collection tarballs after a local docs build

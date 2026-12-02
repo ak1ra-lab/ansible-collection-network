@@ -1,0 +1,17 @@
+---
+security_fixes:
+  - Suppress self-hosted Mihomo credentials in client role validation and
+    artifact-loading task output
+bugfixes:
+  - Clean up ``mihomo_install`` staging files after failures, create custom
+    binary parent directories, and gather architecture facts as needed
+  - Validate rendered Mihomo configs as the service user before startup
+    and before the client takes over DNS
+  - Validate imported client artifact structure and reject recursive
+    dialers on chain-only nodes
+  - Skip REALITY key generation in check mode and validate command output
+    before using generated keys
+  - Remove the stale certificate renewal hook when disabled and clean up
+    optional port-hopping state only where it exists
+  - Serialize repeated values without YAML anchors in
+    ``ak1ra_lab.network.to_pretty_yaml`` for Mihomo and other consumers

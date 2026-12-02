@@ -1,0 +1,20 @@
+---
+breaking_changes:
+  - The experimental ``tproxy`` role now validates
+    ``tproxy_route_table`` against the range 1-252 and requires distinct
+    interception and bypass marks. Update custom routing settings that
+    fall outside this contract.
+  - Use a single unit in ``proxy_guard_throttle_timeout`` and
+    ``proxy_guard_auto_ban_timeout``. Express compound timeouts such as
+    ``1m30s`` as ``90s`` before upgrading.
+bugfixes:
+  - Use established connections for ``flow_offload``, gather missing
+    interface facts, validate interface names, and ensure nftables is
+    running when applying offload rules
+  - Use bounded dynamic sets with idle expiry for ``proxy_guard`` rate
+    tracking and match IPv6 TCP through extension headers
+  - Honor ``tproxy_interface`` and ``tproxy_interface6`` in nftables rules,
+    bypass IPv6 when interception is disabled, and limit local-mode
+    prerouting to loopback
+  - Bind ``tproxy`` local policy routing to ``lo`` and load ``nf_conntrack``
+    before applying its sysctl settings

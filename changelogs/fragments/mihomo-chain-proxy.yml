@@ -16,9 +16,11 @@ minor_changes:
     ``mihomo_client_selfhost_chain_udp`` is the single UDP switch for
     generated chain nodes and defaults to false; direct nodes keep their own
     UDP setting.
+breaking_changes:
   - >-
-    HTTP/SOCKS5 self-hosted nodes are chain-only when listed in
-    ``mihomo_client_selfhost_chain_protocols`` (the default); the client role
-    writes ``dialer-proxy`` in place, never emits a direct variant, and fails
-    when no dialer can be resolved. Automatic chain expansion requires the
-    selfhost-tier profile and at least one airport provider.
+    The default ``mihomo_client_selfhost_chain_protocols`` treats self-hosted
+    HTTP and SOCKS5 nodes as chain-only, even when automatic chain expansion
+    is disabled. For existing deployments that intentionally use a direct
+    HTTP or SOCKS5 node, remove its protocol from the list. To use the nodes
+    as chain landings, configure at least one proxy provider and use the
+    selfhost-tier profile or a custom template with separate dialer groups.

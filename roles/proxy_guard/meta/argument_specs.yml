@@ -51,7 +51,7 @@ argument_specs:
         default: 150
         required: false
       proxy_guard_throttle_timeout:
-        description: Duration of a throttle period.
+        description: "Duration of a throttle period as an integer followed by one of s, m, h, or d."
         type: str
         default: 2m
         required: false
@@ -72,7 +72,7 @@ argument_specs:
         default: 300
         required: false
       proxy_guard_auto_ban_timeout:
-        description: Duration of an auto-ban.
+        description: "Duration of an auto-ban as an integer followed by one of s, m, h, or d."
         type: str
         default: 5m
         required: false

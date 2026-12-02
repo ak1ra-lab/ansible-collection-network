@@ -82,5 +82,6 @@ must not duplicate variable tables. Plugin docs come from the plugin source
   consistent with the existing layout and naming.
 - Do not add unpublished-dependency workarounds to CI, tests, docs, or release.
 - Do not edit installed copies under `.ansible/`, `.tox/`, or `.venv/`.
-- Release: `general 0.4.0`, then `network 0.4.0`; tag `vX.Y.Z` matches
-  `galaxy.yml`. Build, run `galaxy-importer`, publish via the protected workflow.
+- Release: confirm Galaxy has the minimum `ak1ra_lab.general` in `galaxy.yml`.
+  Match the release tag and changelog to `galaxy.yml`. Follow the build and
+  protected publishing workflow in `CONTRIBUTING.md`.

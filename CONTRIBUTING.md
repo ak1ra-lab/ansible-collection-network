@@ -201,20 +201,18 @@ Operational playbooks that compose these roles live in the separate
 
 ## Releases
 
-Release order for the `ak1ra_lab` collections:
-
-1. `ak1ra_lab.general 0.4.0`
-2. `ak1ra_lab.network 0.4.0` (requires general `>=0.4.0`)
-
-Per release:
+Verify that Galaxy offers the minimum `ak1ra_lab.general` version in
+`galaxy.yml` before releasing `ak1ra_lab.network`. Version 0.5.0 requires
+`ak1ra_lab.general >= 0.4.0`.
 
 1. Update `version` in `galaxy.yml` and run
    `just changelog-release X.Y.Z` plus `just changelog-generate`.
 2. Run the full local gate: `just all`, the supported `ansible-test
    sanity`/unit environments, the release-scope Molecule scenarios, and
    `just docs-build`.
-3. Build and inspect the artifact: `just build`, verify `meta/runtime.yml` is
-   in the tarball, and run `galaxy-importer`.
+3. Build and inspect the artifact: `just build`, verify `meta/runtime.yml`
+   and `CHANGELOG.rst` are in the tarball, and run
+   `uv run --group lint python -m galaxy_importer.main dist/ak1ra_lab-network-X.Y.Z.tar.gz`.
 4. Commit the release and tag it `vX.Y.Z`. The tag must match `galaxy.yml`.
 5. Publish a GitHub release from that tag. The `Release` workflow runs in the
    protected `release` environment, builds the collection, verifies the tag,

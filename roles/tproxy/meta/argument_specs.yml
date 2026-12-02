@@ -38,7 +38,7 @@ argument_specs:
         default: 13
         required: false
       tproxy_route_table:
-        description: Policy routing table number.
+        description: "Policy routing table number, from 1 to 252."
         type: int
         default: 224
         required: false
@@ -48,7 +48,7 @@ argument_specs:
         default: 224
         required: false
       tproxy_bypass_mark:
-        description: fwmark applied to engine-originated traffic so it bypasses interception.
+        description: "fwmark applied to engine-originated traffic so it bypasses interception. Must differ from tproxy_fwmark."
         type: int
         default: 225
         required: false

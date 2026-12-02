@@ -12,14 +12,14 @@ Install the released collection from Ansible Galaxy:
 
    ansible-galaxy collection install ak1ra_lab.network
 
-Or pin it in a consumer ``requirements.yml``:
+Or set the minimum version in a consumer ``requirements.yml``:
 
 .. code-block:: yaml
 
    ---
    collections:
      - name: ak1ra_lab.network
-       version: ">=0.4.0"
+       version: ">=0.5.0"
 
 .. code-block:: shell
 
@@ -27,7 +27,7 @@ Or pin it in a consumer ``requirements.yml``:
 
 Galaxy resolves ``ak1ra_lab.general >= 0.4.0``, ``ansible.posix``,
 ``community.general``, and ``ansible.utils`` from ``galaxy.yml``
-automatically. The ``0.4.0`` release is the first Galaxy release.
+automatically.
 
 This collection ships roles and filter plugins only. Operational playbooks
 that compose the roles live in
@@ -57,7 +57,7 @@ Control-node requirements
 
   .. code-block:: shell
 
-     python -m pip install -r requirements.txt
+     uv pip install -r requirements.txt
 
 - ``ak1ra_lab.general >= 0.4.0`` for the ``mihomo_install``,
   ``mihomo_client``, and ``mihomo_server`` roles (``github_releases_info``,
@@ -82,11 +82,13 @@ The ``systemd_bridge`` and ``systemd_netns`` roles require
 additionally need the separate ``systemd-networkd`` package and the
 ``iproute`` package name.
 
-Release order
--------------
+Upgrading from 0.4.0
+--------------------
 
-``ak1ra_lab.general 0.4.0`` is published first; ``ak1ra_lab.network 0.4.0``
-depends on it. See :doc:`changelog` for release notes.
+Update any ``mihomo_client_selfhost_files`` entries that reference generated
+``<host>.proxies.yaml`` files to use ``<host>.proxies.yml`` after redeploying the
+server role. Review the :doc:`changelog` for the new HTTP/SOCKS5 chaining
+defaults and Hysteria2 obfuscation settings before upgrading.
 
 Next steps
 ----------
