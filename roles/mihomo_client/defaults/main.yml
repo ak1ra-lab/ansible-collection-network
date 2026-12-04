@@ -73,6 +73,13 @@ mihomo_client_dns_manage_resolv_conf: true
 mihomo_client_proxy_providers: {}
 mihomo_client_extra_tiers: []
 
+# Additional rule-based top-level select groups appended after the role's
+# built-in catalog (`_mihomo_client_rule_groups` in vars/main.yml).  Each entry
+# defines a unique `name` and a `policy` preset (`strict_proxy`, `proxy`,
+# `proxy_direct`, `direct_proxy`, or `reject_direct`) so custom templates can
+# route traffic to extra selectors that inherit all generated tier groups.
+mihomo_client_extra_rule_groups: []
+
 # ── Custom rule sets (inline rule providers) ─────────────────────────────────
 
 # Payload values for the pre-filled inline rule providers in the profile

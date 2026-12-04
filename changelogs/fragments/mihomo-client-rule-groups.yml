@@ -1,0 +1,8 @@
+---
+breaking_changes:
+  - mihomo_client - replace the ``Steam`` selector with ``Games`` (covering Steam and other non-CN game platforms) and move built-in rule-based selectors out of ``mihomo_proxy_profile`` into ``_mihomo_client_rule_groups``. Callers invoking the filter directly must pass ``rule_groups`` to generate rule selectors beyond ``PROXY`` and ``FINAL``.
+minor_changes:
+  - mihomo_client - expand the shipped profile with ``Google``, ``Apple``, ``Microsoft``, ``Dev``, ``Cloud``, ``Games``, ``Social``, ``DomesticMedia``, ``Finance``, ``Scholar``, and ``Speedtest`` selectors, matching MetaCubeX ``.mrs`` rule providers, ``@cn`` domestic DoH entries, and ``geosite-geolocation-!cn`` fallback routing.
+  - mihomo_client - add ``mihomo_client_extra_rule_groups`` to append custom rule-based select groups with declarative policy presets (``strict_proxy``, ``proxy``, ``proxy_direct``, ``direct_proxy``, ``reject_direct``).
+bugfixes:
+  - mihomo_client - move ``DST-PORT,22,SSH`` below private-network rules and move ``geoip-*`` rules after all domain rules (with ``no-resolve`` on ``geoip-private``, ``geoip-telegram``, and ``geoip-google``) so domain routing is not preempted by ``geoip-cn`` or premature DNS lookups.

@@ -12,6 +12,13 @@ from ansible_collections.ak1ra_lab.network.plugins.filter.mihomo_proxy_profile i
 REGIONS = {"us": {"label": "US", "regex": "US"}, "jp": {"label": "JP", "regex": "JP"}}
 AIRPORT = {"type": "http", "url": "https://sub.example/x"}
 TIERS = [{"name": "vps", "label": "自建"}, {"name": "homes", "label": "住宅", "types": ["select"]}]
+RULE_GROUPS = [
+    {"name": "AI", "policy": "strict_proxy"},
+    {"name": "Google", "policy": "proxy"},
+    {"name": "Games", "policy": "proxy_direct"},
+    {"name": "SSH", "policy": "direct_proxy"},
+    {"name": "AdBlock", "policy": "reject_direct"},
+]
 
 
 def test_provider_ownership_and_static_chains() -> None:
@@ -30,7 +37,7 @@ def test_provider_ownership_and_static_chains() -> None:
         },
     }
     files = {"nodes.yml": {"proxies": [{"name": "JP-01", "type": "ss"}, {"name": "JP-02", "type": "http"}]}}
-    profile = mihomo_proxy_profile(sources, TIERS, REGIONS, files)
+    profile = mihomo_proxy_profile(sources, TIERS, REGIONS, files, RULE_GROUPS)
     groups = {g["name"]: g for g in profile["proxy-groups"]}
     nodes = profile["proxy-providers"]["vps"]["payload"]
     assert [n["name"] for n in nodes] == ["JP-01", "JP-01-chain", "JP-02"]
@@ -89,13 +96,55 @@ def test_extra_tier_without_regions_or_catch_all_fails() -> None:
 
 
 def test_empty_providers_render_direct_only_groups() -> None:
-    profile = mihomo_proxy_profile({}, [], REGIONS)
+    profile = mihomo_proxy_profile({}, [], REGIONS, rule_groups=RULE_GROUPS)
     assert profile["proxy-providers"] == {}
     groups = {group["name"]: group for group in profile["proxy-groups"]}
     assert groups["PROXY"]["proxies"] == ["DIRECT"]
+    assert groups["FINAL"]["proxies"] == ["PROXY", "DIRECT"]
     assert groups["AI"]["proxies"] == ["REJECT"]
+    assert groups["Google"]["proxies"] == ["PROXY"]
+    assert groups["Games"]["proxies"] == ["PROXY", "DIRECT"]
+    assert groups["SSH"]["proxies"] == ["DIRECT", "PROXY"]
+    assert groups["AdBlock"]["proxies"] == ["REJECT", "DIRECT"]
     assert "default-selected" not in groups["PROXY"]
+    assert "default-selected" not in groups["AI"]
     assert all(group["empty-fallback"] == "REJECT" for group in groups.values())
+
+
+def test_default_rule_groups_renders_only_core_selectors() -> None:
+    profile = mihomo_proxy_profile({"airport": AIRPORT}, [], REGIONS)
+    top_level = [group["name"] for group in profile["proxy-groups"] if "proxies" in group]
+    assert top_level == ["PROXY", "FINAL"]
+
+
+def test_declarative_rule_group_policies_and_defaults() -> None:
+    profile = mihomo_proxy_profile({"airport": AIRPORT}, [], REGIONS, rule_groups=RULE_GROUPS)
+    groups = {group["name"]: group for group in profile["proxy-groups"]}
+    leaves = [group["name"] for group in profile["proxy-groups"] if "use" in group]
+    assert groups["AI"]["proxies"] == [*leaves, "REJECT"]
+    assert groups["AI"]["default-selected"] == "🚀 所有节点"
+    assert groups["Google"]["proxies"] == ["PROXY", *leaves]
+    assert "default-selected" not in groups["Google"]
+    assert groups["Games"]["proxies"] == ["PROXY", "DIRECT", *leaves]
+    assert groups["SSH"]["proxies"] == ["DIRECT", "PROXY", *leaves]
+    assert groups["AdBlock"]["proxies"] == ["REJECT", "DIRECT"]
+
+
+@pytest.mark.parametrize(
+    ("rule_groups", "error"),
+    [
+        ("not-a-list", "list of mappings"),
+        ([{"name": "AI"}], "invalid policy"),
+        ([{"name": "AI", "policy": "unknown"}], "invalid policy"),
+        ([{"name": "", "policy": "proxy"}], "non-empty name"),
+        ([{"name": "PROXY", "policy": "proxy"}], "reserved"),
+        ([{"name": "AI", "policy": "proxy", "extra": 1}], "invalid rule group"),
+        ([{"name": "AI", "policy": "proxy"}, {"name": "AI", "policy": "direct_proxy"}], "duplicate"),
+    ],
+)
+def test_invalid_rule_groups(rule_groups: Any, error: str) -> None:
+    with pytest.raises(AnsibleFilterError, match=error):
+        mihomo_proxy_profile({"airport": AIRPORT}, [], REGIONS, rule_groups=rule_groups)
 
 
 @pytest.mark.parametrize("kind", ["http", "file"])
@@ -150,12 +199,22 @@ def test_http_provider_regional_dialers_emit_override_expressions() -> None:
 
 
 def test_generated_group_and_provider_names_cannot_shadow_reserved_groups() -> None:
-    for label in ("PROXY", "DIRECT", "REJECT"):
+    for label in ("PROXY", "DIRECT", "REJECT", "CustomRule"):
         with pytest.raises(AnsibleFilterError, match="reserved"):
-            mihomo_proxy_profile({"airport": AIRPORT}, [], {"us": {"label": label, "regex": "US"}})
-    for name in ("AI", "DIRECT", "REJECT", "default"):
+            mihomo_proxy_profile(
+                {"airport": AIRPORT},
+                [],
+                {"us": {"label": label, "regex": "US"}},
+                rule_groups=[{"name": "CustomRule", "policy": "proxy"}],
+            )
+    for name in ("AI", "CustomRule", "DIRECT", "REJECT", "default"):
         with pytest.raises(AnsibleFilterError, match="reserved"):
-            mihomo_proxy_profile({name: AIRPORT}, [], REGIONS)
+            mihomo_proxy_profile(
+                {name: AIRPORT},
+                [],
+                REGIONS,
+                rule_groups=[{"name": "AI", "policy": "strict_proxy"}, {"name": "CustomRule", "policy": "proxy"}],
+            )
 
 
 def test_regions_must_be_a_mapping() -> None:
@@ -185,7 +244,7 @@ def test_unsafe_dialers(target: str, message: str, use_override: bool) -> None:
     dialer = {"dialer-proxy": target}
     options = {"override": dialer} if use_override else dialer
     with pytest.raises(AnsibleFilterError, match=message):
-        mihomo_proxy_profile({"p": {**AIRPORT, **options}}, [], REGIONS)
+        mihomo_proxy_profile({"p": {**AIRPORT, **options}}, [], REGIONS, rule_groups=RULE_GROUPS)
 
 
 def test_provider_wide_dialer_for_inline_landings() -> None:

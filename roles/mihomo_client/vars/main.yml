@@ -44,6 +44,41 @@ _mihomo_client_regions:
     label: 🇺🇸 美国节点
     regex: '(?i:\bUS[A]?\d*\b|America|United.*?States|美国|[^-]美|波特兰|达拉斯|俄勒冈|凤凰城|费利蒙|硅谷|拉斯维加斯|洛杉矶|圣何塞|圣克拉拉|西雅图|芝加哥)'
 
+# Built-in rule-based top-level select groups rendered after PROXY and FINAL.
+# Consumers append extra groups via `mihomo_client_extra_rule_groups`; override
+# this variable only when replacing the entire shipped rule-group catalog.
+_mihomo_client_rule_groups:
+  - name: AI
+    policy: strict_proxy
+  - name: Google
+    policy: proxy
+  - name: Apple
+    policy: direct_proxy
+  - name: Microsoft
+    policy: direct_proxy
+  - name: Dev
+    policy: proxy_direct
+  - name: Cloud
+    policy: proxy_direct
+  - name: Games
+    policy: proxy_direct
+  - name: Telegram
+    policy: proxy
+  - name: Social
+    policy: proxy
+  - name: Entertainment
+    policy: proxy
+  - name: DomesticMedia
+    policy: direct_proxy
+  - name: Finance
+    policy: proxy
+  - name: Scholar
+    policy: proxy_direct
+  - name: Speedtest
+    policy: direct_proxy
+  - name: SSH
+    policy: direct_proxy
+
 # Loop input for tasks/data_files.yml: the release data file(s) the profile
 # depends on.  `src` (an explicit controller-local path or URL) takes
 # precedence over the GitHub release download and `src_is_url` picks the

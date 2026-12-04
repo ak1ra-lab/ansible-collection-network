@@ -110,6 +110,26 @@ argument_specs:
             description: Create the tier's 🚀 所有节点 group. Defaults to false for extra tiers; the base tier always creates one.
             type: bool
             default: false
+      mihomo_client_extra_rule_groups:
+        description: Additional rule-based top-level select groups appended after the built-in catalog.
+        type: list
+        elements: dict
+        default: []
+        options:
+          name:
+            description: Unique proxy-group name.
+            type: str
+            required: true
+          policy:
+            description: Member layout preset for the generated select group.
+            type: str
+            choices:
+              - strict_proxy
+              - proxy
+              - proxy_direct
+              - direct_proxy
+              - reject_direct
+            required: true
       mihomo_client_custom_internal_nameservers:
         description: Resolvers for custom-internal-rule-set. Required when mihomo_client_custom_internal_rule_set_payload
           is set.

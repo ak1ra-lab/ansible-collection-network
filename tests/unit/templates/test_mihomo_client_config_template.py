@@ -19,7 +19,9 @@ from ansible_collections.ak1ra_lab.network.plugins.filter.pretty_yaml import (
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 TEMPLATE_DIR = REPO_ROOT / "roles" / "mihomo_client" / "templates" / "etc" / "mihomo"
-REGIONS = yaml.safe_load((REPO_ROOT / "roles/mihomo_client/vars/main.yml").read_text())["_mihomo_client_regions"]
+ROLE_VARS = yaml.safe_load((REPO_ROOT / "roles/mihomo_client/vars/main.yml").read_text())
+REGIONS = ROLE_VARS["_mihomo_client_regions"]
+RULE_GROUPS = ROLE_VARS["_mihomo_client_rule_groups"]
 
 
 def _bool(value: Any) -> bool:
@@ -55,7 +57,10 @@ def render_profile(variables: dict[str, Any]) -> dict[str, Any]:
         }
     )
     variables["_mihomo_client_proxy_profile"] = mihomo_proxy_profile(
-        variables["mihomo_client_proxy_providers"], variables["mihomo_client_extra_tiers"], REGIONS
+        variables["mihomo_client_proxy_providers"],
+        variables["mihomo_client_extra_tiers"],
+        REGIONS,
+        rule_groups=RULE_GROUPS + variables["mihomo_client_extra_rule_groups"],
     )
     rendered = environment.from_string(text).render(**variables)
     return yaml.safe_load(rendered)
@@ -75,24 +80,40 @@ def profile_vars(defaults: dict[str, Any], **overrides: Any) -> dict[str, Any]:
 
 def assert_top_level_groups(groups: list[dict[str, Any]]) -> None:
     """Assert the shared top-level selector contract."""
-    assert [group["name"] for group in groups[1:7]] == [
+    expected = [
         "FINAL",
         "AI",
-        "Steam",
+        "Google",
+        "Apple",
+        "Microsoft",
+        "Dev",
+        "Cloud",
+        "Games",
         "Telegram",
+        "Social",
         "Entertainment",
+        "DomesticMedia",
+        "Finance",
+        "Scholar",
+        "Speedtest",
         "SSH",
     ]
-    assert groups[1]["proxies"][:2] == ["PROXY", "DIRECT"]
-    assert "PROXY" not in groups[2]["proxies"]
-    assert "DIRECT" not in groups[2]["proxies"]
-    assert "REJECT" in groups[2]["proxies"]
-    assert groups[3]["proxies"] == groups[1]["proxies"]
-    assert all("DIRECT" not in g["proxies"] for g in groups[4:6])
-    assert all(g["empty-fallback"] == "REJECT" for g in groups)
-    assert groups[6]["name"] == "SSH"
-    assert groups[6]["proxies"][:2] == ["DIRECT", "PROXY"]
-    assert "TELEGRAM" not in [group["name"] for group in groups]
+    assert [group["name"] for group in groups[1 : 1 + len(expected)]] == expected
+    by_name = {group["name"]: group for group in groups}
+    assert by_name["FINAL"]["proxies"][:2] == ["PROXY", "DIRECT"]
+    assert "PROXY" not in by_name["AI"]["proxies"]
+    assert "DIRECT" not in by_name["AI"]["proxies"]
+    assert "REJECT" in by_name["AI"]["proxies"]
+    for name in ("Dev", "Cloud", "Games", "Scholar"):
+        assert by_name[name]["proxies"] == by_name["FINAL"]["proxies"]
+    for name in ("Google", "Telegram", "Social", "Entertainment", "Finance"):
+        assert by_name[name]["proxies"][0] == "PROXY"
+        assert "DIRECT" not in by_name[name]["proxies"]
+    for name in ("Apple", "Microsoft", "DomesticMedia", "Speedtest", "SSH"):
+        assert by_name[name]["proxies"][:2] == ["DIRECT", "PROXY"]
+    assert all(group["empty-fallback"] == "REJECT" for group in groups)
+    assert "Steam" not in by_name
+    assert "TELEGRAM" not in by_name
 
 
 def assert_common_sections(profile: dict[str, Any]) -> None:
@@ -120,22 +141,77 @@ def assert_common_sections(profile: dict[str, Any]) -> None:
         assert group["tolerance"] == 50
 
     providers = profile["rule-providers"]
-    assert len(providers) == 13
+    assert len(providers) == 44
     assert not [name for name in providers if name.startswith("custom-")]
     assert providers["geosite-steam@cn"]["path-in-bundle"] == "geo/geosite/steam@cn.mrs"
+    assert providers["geosite-apple@cn"]["path-in-bundle"] == "geo/geosite/apple@cn.mrs"
+    assert providers["geosite-aws@cn"]["path-in-bundle"] == "geo/geosite/aws@cn.mrs"
+    assert providers["geosite-bilibili"]["path-in-bundle"] == "geo/geosite/bilibili.mrs"
+    assert providers["geosite-geolocation-!cn"]["path-in-bundle"] == "geo/geosite/geolocation-!cn.mrs"
+    assert providers["geoip-google"]["path-in-bundle"] == "geo/geoip/google.mrs"
 
-    assert list(profile["dns"]["nameserver-policy"]) == [
+    policy = profile["dns"]["nameserver-policy"]
+    assert list(policy) == [
         "rule-set:geosite-private",
-        "rule-set:geosite-cn",
+        "rule-set:geosite-apple@cn",
+        "rule-set:geosite-microsoft@cn",
+        "rule-set:geosite-google@cn",
+        "rule-set:geosite-cloudflare@cn",
+        "rule-set:geosite-aws@cn",
+        "rule-set:geosite-azure@cn",
         "rule-set:geosite-steam@cn",
+        "rule-set:geosite-category-games@cn",
+        "rule-set:geosite-cn",
     ]
+    for key in policy:
+        rule_set_name = key.removeprefix("rule-set:")
+        assert providers[rule_set_name]["behavior"] == "domain"
+
     rules = profile["rules"]
+    group_names = {group["name"] for group in profile["proxy-groups"]}
+    for rule in rules:
+        parts = rule.split(",")
+        if parts[0] == "RULE-SET":
+            assert parts[1] in providers
+            target = parts[2]
+        else:
+            target = parts[-1]
+        assert target in group_names | {"DIRECT", "REJECT"}
+
     assert profile["tun"]["strict-route"] is True
+    assert rules[0] == "RULE-SET,geosite-category-ai-!cn,AI"
     assert rules[-1] == "MATCH,FINAL"
-    assert "DST-PORT,22,SSH" in rules
+    assert rules.index("RULE-SET,geosite-private,DIRECT") < rules.index("DST-PORT,22,SSH")
+    assert rules.index("RULE-SET,geoip-private,DIRECT,no-resolve") < rules.index("DST-PORT,22,SSH")
     assert rules.index("DST-PORT,22,SSH") < rules.index("RULE-SET,geosite-cn,DIRECT")
-    assert "RULE-SET,geosite-steam@cn,DIRECT" in rules
-    assert "RULE-SET,geosite-telegram,Telegram" in rules
+    assert rules.index("RULE-SET,geosite-speedtest,Speedtest") < rules.index("RULE-SET,geosite-cn,DIRECT")
+    assert rules.index("RULE-SET,geosite-bilibili,DomesticMedia") < rules.index("RULE-SET,geosite-cn,DIRECT")
+    assert rules.index("RULE-SET,geosite-category-entertainment-cn,DomesticMedia") < rules.index(
+        "RULE-SET,geosite-cn,DIRECT"
+    )
+    assert rules.index("RULE-SET,geosite-apple@cn,DIRECT") < rules.index("RULE-SET,geosite-apple,Apple")
+    assert rules.index("RULE-SET,geosite-microsoft@cn,DIRECT") < rules.index("RULE-SET,geosite-microsoft,Microsoft")
+    assert rules.index("RULE-SET,geosite-google@cn,DIRECT") < rules.index("RULE-SET,geosite-google,Google")
+    assert rules.index("RULE-SET,geosite-cloudflare@cn,DIRECT") < rules.index("RULE-SET,geosite-cloudflare,Cloud")
+    assert rules.index("RULE-SET,geosite-aws@cn,DIRECT") < rules.index("RULE-SET,geosite-aws,Cloud")
+    assert rules.index("RULE-SET,geosite-azure@cn,DIRECT") < rules.index("RULE-SET,geosite-azure,Cloud")
+    assert rules.index("RULE-SET,geosite-azure,Cloud") < rules.index("RULE-SET,geosite-microsoft,Microsoft")
+    assert rules.index("RULE-SET,geosite-vercel,Cloud") < rules.index("RULE-SET,geosite-category-dev,Dev")
+    assert rules.index("RULE-SET,geosite-steam@cn,DIRECT") < rules.index("RULE-SET,geosite-steam,Games")
+    assert rules.index("RULE-SET,geosite-category-games@cn,DIRECT") < rules.index(
+        "RULE-SET,geosite-category-games-!cn,Games"
+    )
+    assert rules.index("RULE-SET,geosite-category-entertainment,Entertainment") < rules.index(
+        "RULE-SET,geosite-google,Google"
+    )
+    assert rules.index("RULE-SET,geosite-category-scholar-!cn,Scholar") < rules.index("RULE-SET,geosite-google,Google")
+    assert rules.index("RULE-SET,geosite-github,Dev") < rules.index("RULE-SET,geosite-microsoft,Microsoft")
+    assert rules.index("RULE-SET,geosite-geolocation-!cn,PROXY") < rules.index(
+        "RULE-SET,geoip-telegram,Telegram,no-resolve"
+    )
+    assert rules.index("RULE-SET,geoip-telegram,Telegram,no-resolve") < rules.index("RULE-SET,geoip-cn,DIRECT")
+    assert rules.index("RULE-SET,geoip-google,Google,no-resolve") < rules.index("RULE-SET,geoip-cn,DIRECT")
+    assert rules.index("RULE-SET,geoip-cn,DIRECT") == len(rules) - 2
     assert not [rule for rule in rules if rule.startswith("RULE-SET,custom-")]
 
 
@@ -143,7 +219,7 @@ def test_plain_profile_structure(mihomo_client_defaults: dict[str, Any]) -> None
     profile = render_profile(profile_vars(mihomo_client_defaults))
 
     groups = profile["proxy-groups"]
-    assert len(groups) == 19
+    assert len(groups) == 29
     assert groups[0]["name"] == "PROXY"
     assert groups[0]["default-selected"] == "🚀 所有节点"
     assert groups[0]["proxies"][0] == "🇸🇬 新加坡节点 - AUTO"
@@ -203,7 +279,7 @@ def test_rule_providers_use_urls_when_base_url_is_set(mihomo_client_defaults: di
     )
 
     providers = profile["rule-providers"]
-    assert len(providers) == 13
+    assert len(providers) == 44
     assert all(provider["type"] == "http" for provider in providers.values())
     private = providers["geosite-private"]
     assert private["url"] == "https://rules.example/base/geo/geosite/private.mrs"
@@ -273,7 +349,7 @@ def test_custom_rule_sets_render_when_payloads_are_set(
     assert "custom-rejected-rule-set-ip" not in providers
     assert "custom-direct-rule-set-ip" not in providers
     assert "custom-internal-rule-set" not in providers
-    assert len(providers) == 16
+    assert len(providers) == 47
 
     rules = profile["rules"]
     assert rules[:4] == [
@@ -314,3 +390,21 @@ def test_internal_rule_set_without_nameservers_gets_no_policy_entry(
     )
     assert profile["rules"][:2] == ["RULE-SET,geosite-category-ai-!cn,AI", "RULE-SET,custom-internal-rule-set,DIRECT"]
     assert "rule-set:custom-internal-rule-set" not in profile["dns"]["nameserver-policy"]
+
+
+def test_extra_rule_groups_append_after_builtin_catalog(mihomo_client_defaults: dict[str, Any]) -> None:
+    profile = render_profile(
+        profile_vars(
+            mihomo_client_defaults,
+            mihomo_client_extra_rule_groups=[
+                {"name": "Work", "policy": "direct_proxy"},
+                {"name": "AdBlock", "policy": "reject_direct"},
+            ],
+        )
+    )
+    groups = {group["name"]: group for group in profile["proxy-groups"]}
+    top_level = [group["name"] for group in profile["proxy-groups"] if "proxies" in group]
+    assert top_level[-2:] == ["Work", "AdBlock"]
+    assert groups["Work"]["proxies"][:2] == ["DIRECT", "PROXY"]
+    assert "🇺🇸 美国节点" in groups["Work"]["proxies"]
+    assert groups["AdBlock"]["proxies"] == ["REJECT", "DIRECT"]

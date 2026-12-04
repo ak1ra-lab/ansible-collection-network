@@ -105,16 +105,29 @@ the first extra-tier manual region group, or the first generated group for an
 AUTO-only tier. Manual selection takes precedence over AUTO when both exist.
 
 All generated groups use `empty-fallback: REJECT`. Use Mihomo v1.19.27+
-for this setting on the host and in GUI clients. AI lists generated proxy
-groups and explicit REJECT. A manual switch of PROXY to DIRECT cannot affect
-AI. Provider leaf groups exclude direct and routing-control adapters. Use
-trusted providers. Explicit rejects run first, followed by the AI domain set before any
-DIRECT-capable rule. This covers recognized AI domains while Mihomo manages
-routing. A host-wide policy after the service stops requires a firewall.
+for this setting on the host and in GUI clients. `AI` uses the `strict_proxy`
+policy: it lists generated proxy groups and explicit `REJECT`, so a manual
+switch of `PROXY` to `DIRECT` cannot affect `AI`. Provider leaf groups exclude
+direct and routing-control adapters. Use trusted providers. Explicit rejects
+run first, followed by the AI domain set before any `DIRECT`-capable rule. This
+covers recognized AI domains while Mihomo manages routing. A host-wide policy
+after the service stops requires a firewall.
 
-SSH initially selects DIRECT. Steam, FINAL and PROXY offer manual DIRECT.
-Telegram and Entertainment initially follow PROXY and can also select a
-specific tier group.
+Rule-based top-level selectors are declarative rather than hardcoded in the
+filter plugin: the built-in catalog lives in `vars/main.yml`
+(`_mihomo_client_rule_groups`), and `mihomo_client_extra_rule_groups` appends
+extra selectors (`strict_proxy`, `proxy`, `proxy_direct`, `direct_proxy`, or
+`reject_direct`) for custom templates. In the shipped profile:
+
+- `Apple`, `Microsoft`, `DomesticMedia`, `Speedtest` and `SSH` default to `DIRECT` (`direct_proxy`);
+- `Dev`, `Cloud`, `Games`, `Scholar`, `FINAL` and `PROXY` follow `PROXY` and offer manual `DIRECT` (`proxy_direct`);
+- `Google`, `Telegram`, `Social`, `Entertainment` and `Finance` follow `PROXY` and can pin a specific tier group (`proxy`).
+
+All domain rules run before the trailing IP rules (`geoip-telegram` and
+`geoip-google` with `no-resolve`, then `geoip-cn` right before `MATCH,FINAL`)
+so domain-based requests are matched without premature DNS lookups or `geoip-cn`
+interception. `geosite-geolocation-!cn` catches general overseas domains into
+`PROXY` before `MATCH,FINAL`.
 
 ### Rule provider sources
 
@@ -146,13 +159,14 @@ a remote CDN.
 
 ### SSH routing
 
-The `SSH` selector is matched by `DST-PORT,22,SSH` before the direct geo
-rules, so an SSH session keeps working while the group is on `DIRECT`, and
-selecting a proxy in the dashboard moves every matched session with it.  The
-rule covers only the standard port: mihomo sniffs HTTP, TLS and QUIC only, so
-it cannot recognize SSH on another port (sing-box has an SSH sniffer; mihomo
-does not).  Add explicit destination rules in a copied template for
-non-standard endpoints, for example:
+The `SSH` selector is matched by `DST-PORT,22,SSH` after the private-network
+direct rules (`geosite-private` / `geoip-private`) and before `geosite-cn`, so
+LAN SSH stays direct while internet SSH sessions follow the `SSH` group
+(defaulting to `DIRECT` and switching with the dashboard selector). The rule
+covers only the standard port: mihomo sniffs HTTP, TLS and QUIC only, so it
+cannot recognize SSH on another port (sing-box has an SSH sniffer; mihomo does
+not). Add explicit destination rules in a copied template for non-standard
+endpoints, for example:
 
 ```yaml
 rules:
@@ -293,12 +307,14 @@ to the domestic DoH pair:
   names (`.ts.net`, ...).  Public DoH neither resolves nor should see
   those, so point the entry at the internal resolver where one exists by
   editing the template (e.g. `["192.168.1.1", "100.100.100.100"]`);
+- `geosite-apple@cn`, `geosite-microsoft@cn`, `geosite-google@cn`,
+  `geosite-cloudflare@cn`, `geosite-aws@cn`, `geosite-azure@cn`,
+  `geosite-steam@cn`, and `geosite-category-games@cn` - China-accessible CDN,
+  cloud and download subsets of Apple, Microsoft, Google, Cloudflare, AWS,
+  Azure, Steam and other game platforms.  They route `DIRECT` and resolve
+  nearby via domestic DoH while their overseas counterparts leave through
+  `Apple`, `Microsoft`, `Google`, `Cloud` and `Games`;
 - `geosite-cn`;
-- `geosite-steam@cn` - the Steam CDN/download domains used by the Steam
-  client (`csgo.com.cn`, `dl.steam.clngaa.com`, `st.dl.bscstorage.net`,
-  `alibaba.cdn.steampipe.steamcontent.com`, ...).  They route `DIRECT` and
-  resolve nearby; the store/community domains stay in `geosite-steam` and
-  leave through the `Steam` group;
 - `custom-direct-rule-set` (only when its payload is set);
 - `custom-internal-rule-set` (only when its payload and the internal
   nameservers are set) - intranet domains resolved by their own resolvers,

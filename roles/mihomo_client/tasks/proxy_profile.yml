@@ -26,5 +26,8 @@
   ansible.builtin.set_fact:
     _mihomo_client_proxy_profile: >-
       {{ mihomo_client_proxy_providers | ak1ra_lab.network.mihomo_proxy_profile(
-           mihomo_client_extra_tiers, _mihomo_client_regions, _mihomo_client_payload_files) }}
+           mihomo_client_extra_tiers,
+           _mihomo_client_regions,
+           _mihomo_client_payload_files,
+           _mihomo_client_rule_groups + mihomo_client_extra_rule_groups) }}
   no_log: true
