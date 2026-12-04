@@ -128,8 +128,20 @@ proxies:
 {{ _mihomo_client_selfhost_nodes | ak1ra_lab.network.to_pretty_yaml | trim | indent(2, true) }}
 {% endif %}
 {% if _proxy_providers | length > 0 %}
+{% set _provider_defaults = {
+  'health-check': {
+    'enable': true,
+    'url': 'https://www.gstatic.com/generate_204',
+    'interval': 60,
+    'timeout': 3000,
+    'lazy': false,
+  },
+} %}
 proxy-providers:
-{{ _proxy_providers | ak1ra_lab.network.to_pretty_yaml | trim | indent(2, true) }}
+{% for name, provider in _proxy_providers.items() %}
+{{ {name: (_provider_defaults | ansible.builtin.combine(provider, recursive=true))}
+   | ak1ra_lab.network.to_pretty_yaml | trim | indent(2, true) }}
+{% endfor %}
 {% endif %}
 
 proxy-groups:
@@ -324,7 +336,10 @@ proxy-groups:
     filter: (?i:\bSG[P]?\d*\b|Singapore|新加坡|狮城)
     exclude-filter: selfhost|自建
     url: https://www.gstatic.com/generate_204
-    interval: 300
+    interval: 60
+    timeout: 3000
+    max-failed-times: 3
+    lazy: false
     tolerance: 50
   - name: 🇭🇰 香港节点 - AUTO
     type: url-test
@@ -332,7 +347,10 @@ proxy-groups:
     filter: (?i:\bHK[G]?\d*\b|Hong.*?Kong|\bHKT\b|\bHKBN\b|\bHGC\b|\bWTT\b|\bCMI\b|香港)
     exclude-filter: selfhost|自建
     url: https://www.gstatic.com/generate_204
-    interval: 300
+    interval: 60
+    timeout: 3000
+    max-failed-times: 3
+    lazy: false
     tolerance: 50
   - name: 🇹🇼 台湾节点 - AUTO
     type: url-test
@@ -340,7 +358,10 @@ proxy-groups:
     filter: (?i:\bTW[N]?\d*\b|Taiwan|新北|彰化|\bCHT\b|台湾|[^-]台|\bHINET\b)
     exclude-filter: selfhost|自建
     url: https://www.gstatic.com/generate_204
-    interval: 300
+    interval: 60
+    timeout: 3000
+    max-failed-times: 3
+    lazy: false
     tolerance: 50
   - name: 🇯🇵 日本节点 - AUTO
     type: url-test
@@ -348,7 +369,10 @@ proxy-groups:
     filter: (?i:\bJP[N]?\d*\b|Japan|Tokyo|Osaka|Saitama|日本|东京|大阪|埼玉)
     exclude-filter: selfhost|自建
     url: https://www.gstatic.com/generate_204
-    interval: 300
+    interval: 60
+    timeout: 3000
+    max-failed-times: 3
+    lazy: false
     tolerance: 50
   - name: 🇺🇸 美国节点 - AUTO
     type: url-test
@@ -356,14 +380,20 @@ proxy-groups:
     filter: (?i:\bUS[A]?\d*\b|America|United.*?States|美国|[^-]美|波特兰|达拉斯|俄勒冈|凤凰城|费利蒙|硅谷|拉斯维加斯|洛杉矶|圣何塞|圣克拉拉|西雅图|芝加哥)
     exclude-filter: selfhost|自建
     url: https://www.gstatic.com/generate_204
-    interval: 300
+    interval: 60
+    timeout: 3000
+    max-failed-times: 3
+    lazy: false
     tolerance: 50
   - name: 🚀 所有节点 - AUTO
     type: url-test
     include-all: true
     exclude-filter: selfhost|自建
     url: https://www.gstatic.com/generate_204
-    interval: 300
+    interval: 60
+    timeout: 3000
+    max-failed-times: 3
+    lazy: false
     tolerance: 50
 
   # self-hosted groups

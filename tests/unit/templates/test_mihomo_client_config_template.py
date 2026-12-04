@@ -22,6 +22,7 @@ from typing import Any
 import jinja2
 import pytest
 import yaml
+from ansible.plugins.filter.core import combine
 from ansible_collections.ak1ra_lab.network.plugins.filter.mihomo_providers import (
     mihomo_proxy_providers,
     mihomo_selfhost_proxies,
@@ -65,6 +66,7 @@ def render_profile(variables: dict[str, Any], template: str = "plain") -> dict[s
     environment.filters.update(
         {
             "ansible.builtin.bool": _bool,
+            "ansible.builtin.combine": combine,
             "ansible.builtin.to_json": _to_json,
             "ak1ra_lab.network.to_pretty_yaml": to_pretty_yaml,
             "ak1ra_lab.network.mihomo_proxy_providers": mihomo_proxy_providers,
@@ -106,9 +108,29 @@ def assert_top_level_groups(groups: list[dict[str, Any]]) -> None:
 
 def assert_common_sections(profile: dict[str, Any]) -> None:
     """Assert the provider, rule-provider, DNS and rule contract."""
-    assert list(profile["proxy-providers"]) == ["airport-a", "selfhost"]
-    assert profile["proxy-providers"]["airport-a"]["path"] == "./providers/airport-a.yaml"
-    assert profile["proxy-providers"]["selfhost"] == {"type": "file", "path": "./providers/selfhost.yaml"}
+    proxy_providers = profile["proxy-providers"]
+    assert list(proxy_providers) == ["airport-a", "selfhost"]
+    assert proxy_providers["airport-a"]["path"] == "./providers/airport-a.yaml"
+    assert proxy_providers["selfhost"]["type"] == "file"
+    assert proxy_providers["selfhost"]["path"] == "./providers/selfhost.yaml"
+    for provider in proxy_providers.values():
+        assert provider["health-check"] == {
+            "enable": True,
+            "url": "https://www.gstatic.com/generate_204",
+            "interval": 60,
+            "timeout": 3000,
+            "lazy": False,
+        }
+
+    automatic_groups = [group for group in profile["proxy-groups"] if group["type"] == "url-test"]
+    assert len(automatic_groups) == 6
+    for group in automatic_groups:
+        assert group["url"] == "https://www.gstatic.com/generate_204"
+        assert group["interval"] == 60
+        assert group["timeout"] == 3000
+        assert group["max-failed-times"] == 3
+        assert group["lazy"] is False
+        assert group["tolerance"] == 50
 
     providers = profile["rule-providers"]
     assert len(providers) == 13
@@ -167,6 +189,27 @@ def test_selfhost_profile_structure(mihomo_client_defaults: dict[str, Any]) -> N
     }
     assert sum("exclude-filter" in group for group in groups) == 11
     assert_common_sections(profile)
+
+
+@pytest.mark.parametrize("template", ["plain", "selfhost"])
+def test_provider_health_check_settings_override_defaults(
+    mihomo_client_defaults: dict[str, Any], template: str
+) -> None:
+    variables = profile_vars(mihomo_client_defaults)
+    airport = variables["mihomo_client_proxy_providers"]["airport-a"]
+    airport["interval"] = 3600
+    airport["health-check"] = {"enable": False, "interval": 120, "lazy": True}
+
+    provider = render_profile(variables, template)["proxy-providers"]["airport-a"]
+
+    assert provider["interval"] == 3600
+    assert provider["health-check"] == {
+        "enable": False,
+        "url": "https://www.gstatic.com/generate_204",
+        "interval": 120,
+        "timeout": 3000,
+        "lazy": True,
+    }
 
 
 def test_profiles_share_static_sections(mihomo_client_defaults: dict[str, Any]) -> None:

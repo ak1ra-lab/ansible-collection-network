@@ -124,7 +124,8 @@ variable at the copy.
 The plain topology (19 groups) uses five regions (SG/HK/TW/JP/US) plus the
 `🚀 所有节点` catch-all: `<region>` selects from the full pool matching the
 region regex, `<region> - AUTO` is a url-test over the same pool (`interval`
-300, `tolerance` 50), and `🚀 所有节点` / `🚀 所有节点 - AUTO` cover the
+60 seconds, `timeout` 3000 ms, `max-failed-times` 3, `lazy: false` and
+`tolerance` 50 ms), and `🚀 所有节点` / `🚀 所有节点 - AUTO` cover the
 full pool.  The selfhost topology (23 groups) keeps the same five region
 tiers with self-hosted nodes excluded, adds `*-自建` selectors for US/SG/JP
 (nodes carrying both the `selfhost|自建` tag and the region token), and a
@@ -231,7 +232,10 @@ the domestic DoH pair, mirroring its route.  Arbitrary rule syntax
 
 `mihomo_client_proxy_providers` holds the airport subscriptions keyed by
 name; a `type: http` provider without an explicit `path` gets
-`./providers/<name>.yaml`.  The reserved `selfhost` file provider
+`./providers/<name>.yaml`.  Both templates default provider health checks
+to the same probe URL, 60-second interval, 3-second timeout and `lazy: false`
+as the AUTO groups. Explicit provider `health-check` settings take precedence.
+The reserved `selfhost` file provider
 (`./providers/selfhost.yaml`) is injected last in the host and mirror renders;
 the subscription render inlines the same nodes under `proxies` instead.  Its
 node list is the concatenation of `mihomo_client_selfhost_proxies`
