@@ -1,0 +1,7 @@
+---
+breaking_changes:
+  - mihomo_client - replace the selfhost-specific tier, node inputs, chain variables and the separate selfhost-tier template with named proxy providers, ordered extra tiers and a single profile. Migrate existing inventories before upgrading.
+  - mihomo_client - generate provider-scoped groups with REJECT for empty membership. The AI domain set takes precedence over DIRECT-capable rules, and AI only offers proxy groups and REJECT. Telegram and Entertainment follow PROXY without a separate DIRECT entry. The built-in profile requires a core supporting empty-fallback.
+minor_changes:
+  - mihomo_client - generate the same provider and group sections for deployed and subscription profiles. Support controller payload files, per-region upstreams and optional static chain variants. HTTP/file providers with per-region dialers use Mihomo ``override-expr`` (tested on v1.19.34).
+  - mihomo_client - extra tiers omit their ``所有节点`` catch-all group by default; set ``catch_all`` to true on a tier to create it. The base tier always keeps its catch-all.

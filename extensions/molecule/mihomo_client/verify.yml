@@ -108,16 +108,24 @@
           {{ _mihomo_client_profile.content | ansible.builtin.b64decode | ansible.builtin.from_yaml }}
 
     - name: assert the generated profile matches the contract
+      vars:
+        _mihomo_client_group_names: >-
+          {{ _mihomo_client_profile_data['proxy-groups'] | map(attribute='name') | list }}
       ansible.builtin.assert:
         that:
-          - _mihomo_client_profile_data['proxy-groups'] | length == 19
+          - _mihomo_client_profile_data['proxy-groups'] | length == 20
           - _mihomo_client_profile_data['proxy-groups'][0]['name'] == 'PROXY'
           - _mihomo_client_profile_data['proxy-groups'][0]['default-selected'] == '🚀 所有节点'
           - _mihomo_client_profile_data['proxy-groups'][0]['proxies'][0] == '🇸🇬 新加坡节点 - AUTO'
           - >-
             '🇺🇸 美国节点 - 自建'
-            not in (_mihomo_client_profile_data['proxy-groups']
-                    | map(attribute='name') | list)
+            not in _mihomo_client_group_names
+          - "'🇺🇸 美国节点 - 住宅' in _mihomo_client_group_names"
+          - "'🚀 所有节点 - 住宅' not in _mihomo_client_group_names"
+          - "'🇺🇸 美国节点 - 住宅 - AUTO' not in _mihomo_client_group_names"
+          - >-
+            _mihomo_client_profile_data['proxy-providers']['residential']['payload'][0]['dialer-proxy']
+            == '🇺🇸 美国节点 - AUTO'
           - _mihomo_client_profile_data['proxy-groups'][1]['name'] == 'FINAL'
           - _mihomo_client_profile_data['proxy-groups'][2]['name'] == 'AI'
           - _mihomo_client_profile_data['proxy-groups'][4]['name'] == 'Telegram'
@@ -130,8 +138,9 @@
           - "'custom-direct-rule-set' in _mihomo_client_profile_data['rule-providers']"
           - "'custom-rejected-rule-set' not in _mihomo_client_profile_data['rule-providers']"
           - >-
-            _mihomo_client_profile_data['rules'][:2]
-            == ['RULE-SET,custom-internal-rule-set,DIRECT',
+            _mihomo_client_profile_data['rules'][:3]
+            == ['RULE-SET,geosite-category-ai-!cn,AI',
+                'RULE-SET,custom-internal-rule-set,DIRECT',
                 'RULE-SET,custom-direct-rule-set,DIRECT']
           - "'RULE-SET,geosite-steam@cn,DIRECT' in _mihomo_client_profile_data['rules']"
           - _mihomo_client_profile_data['rules'][-1] == 'MATCH,FINAL'
@@ -226,8 +235,34 @@
           - "'自建-HK-molecule-node02-trojan' in _mihomo_client_provider_nodes"
           - "'selfhost-JP-molecule-node03-vless' in _mihomo_client_provider_nodes"
         fail_msg: >-
-          providers/selfhost.yaml nodes (inline and artifact-merged) must be
+          inline provider nodes (inline and artifact-merged) must be
           loaded, got: {{ _mihomo_client_provider_nodes }}
+        quiet: true
+
+    - name: query the mihomo API for the residential provider nodes
+      ansible.builtin.uri:
+        url: http://127.0.0.1:9090/providers/proxies/residential
+        headers:
+          Authorization: "Bearer {{ _mihomo_client_profile_data['secret'] }}"
+        return_content: true
+      register: _mihomo_client_residential_provider
+      retries: 15
+      delay: 2
+      until: >-
+        _mihomo_client_residential_provider.status == 200
+        and 'residential-US-molecule-node04-socks5' in _mihomo_client_residential_provider.content
+
+    - name: assert the residential provider is loaded
+      vars:
+        _mihomo_client_residential_nodes: >-
+          {{ (_mihomo_client_residential_provider.content | ansible.builtin.from_json)['proxies']
+             | map(attribute='name') | list }}
+      ansible.builtin.assert:
+        that:
+          - "'residential-US-molecule-node04-socks5' in _mihomo_client_residential_nodes"
+        fail_msg: >-
+          the extra-tier residential provider must be loaded, got:
+          {{ _mihomo_client_residential_nodes }}
         quiet: true
 
     - name: query the mihomo API for the proxy groups
@@ -243,12 +278,18 @@
         _mihomo_client_proxies.status == 200
         and 'selfhost-US-molecule-node01-ss' in _mihomo_client_proxies.content
 
-    - name: assert the self-hosted nodes land in their region groups
+    - name: assert the provider-scoped tiers land in their region groups
       vars:
         _mihomo_client_groups: >-
           {{ (_mihomo_client_proxies.content | ansible.builtin.from_json)['proxies'] }}
       ansible.builtin.assert:
         that:
+          - _mihomo_client_groups['🇸🇬 新加坡节点']['all'] == ['REJECT']
+          - _mihomo_client_groups['🇸🇬 新加坡节点 - AUTO']['all'] == ['REJECT']
+          - "'REJECT' in _mihomo_client_groups['AI']['all']"
+          - "'DIRECT' not in _mihomo_client_groups['AI']['all']"
+          - "'PROXY' not in _mihomo_client_groups['AI']['all']"
+          - "'🇺🇸 美国节点 - 住宅' in _mihomo_client_groups['AI']['all']"
           - >-
             'selfhost-US-molecule-node01-ss'
             in _mihomo_client_groups['🇺🇸 美国节点']['all']
@@ -261,10 +302,18 @@
           - >-
             'selfhost-US-molecule-node01-ss'
             in _mihomo_client_groups['🚀 所有节点 - AUTO']['all']
+          - >-
+            _mihomo_client_groups['🇺🇸 美国节点 - 住宅']['all']
+            == ['residential-US-molecule-node04-socks5']
+          - >-
+            'residential-US-molecule-node04-socks5'
+            not in _mihomo_client_groups['🇺🇸 美国节点']['all']
+          - >-
+            'residential-US-molecule-node04-socks5'
+            not in _mihomo_client_groups['🚀 所有节点']['all']
         fail_msg: >-
-          the self-hosted nodes must match the plain template's region filters
-          and merge into the normal region groups, got:
-          {{ _mihomo_client_groups | ansible.builtin.to_json }}
+          base and extra-tier providers must stay in their own generated
+          groups, got: {{ _mihomo_client_groups | ansible.builtin.to_json }}
         quiet: true
 
     - name: collect the systemd-resolved state after the takeover
@@ -307,12 +356,20 @@
           got: {{ _mihomo_client_dns_listeners.stdout }}
         quiet: true
 
+    - name: inspect the retired selfhost provider
+      ansible.builtin.stat:
+        path: /etc/mihomo/providers/selfhost.yaml
+      register: _mihomo_client_legacy_provider
+
+    - name: verify the old managed credential file was retired
+      ansible.builtin.assert:
+        that: not _mihomo_client_legacy_provider.stat.exists
+
     - name: collect the role's deployed artifacts
       ansible.builtin.stat:
         path: "{{ item }}"
       loop:
         - /etc/mihomo/config.yaml
-        - /etc/mihomo/providers/selfhost.yaml
         - /etc/mihomo/BundleMRS.7z
         - /etc/systemd/system/mihomo.service
         - /etc/modules-load.d/ansible-mihomo-client.conf

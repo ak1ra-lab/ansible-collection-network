@@ -1,0 +1,24 @@
+---
+- name: check the legacy selfhost file for migration
+  ansible.builtin.stat:
+    path: "{{ mihomo_client_etc_dir }}/providers/selfhost.yaml"
+    get_checksum: false
+    get_mime: false
+  register: _mihomo_client_legacy_provider
+
+- name: identify the old role-managed provider by its header
+  when: _mihomo_client_legacy_provider.stat.isreg | default(false)
+  ansible.builtin.command:
+    argv: [head, -n, "2", "{{ mihomo_client_etc_dir }}/providers/selfhost.yaml"]
+  changed_when: false
+  check_mode: false
+  no_log: true
+  register: _mihomo_client_legacy_header
+
+- name: remove the obsolete role-managed provider
+  when:
+    - _mihomo_client_legacy_header is not ansible.builtin.skipped
+    - "'# Managed by ak1ra_lab.network.mihomo_client' in _mihomo_client_legacy_header.stdout_lines"
+  ansible.builtin.file:
+    path: "{{ mihomo_client_etc_dir }}/providers/selfhost.yaml"
+    state: absent

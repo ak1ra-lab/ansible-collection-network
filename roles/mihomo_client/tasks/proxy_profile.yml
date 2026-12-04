@@ -1,0 +1,30 @@
+---
+- name: detect obsolete selfhost inventory settings
+  ansible.builtin.assert:
+    that:
+      - lookup('ansible.builtin.varnames', '^mihomo_client_selfhost_') | length == 0
+    fail_msg: Migrate mihomo_client_selfhost_* settings to mihomo_client_proxy_providers and mihomo_client_extra_tiers.
+
+- name: initialize the controller payload file mapping
+  ansible.builtin.set_fact:
+    _mihomo_client_payload_files: {}
+
+- name: read provider payloads from the controller
+  ansible.builtin.set_fact:
+    _mihomo_client_payload_files: >-
+      {{ _mihomo_client_payload_files | ansible.builtin.combine({
+           payload_file: lookup('ansible.builtin.file', payload_file) | ansible.builtin.from_yaml
+         }) }}
+  loop: >-
+    {{ mihomo_client_proxy_providers.values() | selectattr('payload_files', 'defined')
+       | map(attribute='payload_files') | ansible.builtin.flatten(levels=1) | unique | list }}
+  loop_control:
+    loop_var: payload_file
+  no_log: true
+
+- name: build the native proxy providers and tier groups
+  ansible.builtin.set_fact:
+    _mihomo_client_proxy_profile: >-
+      {{ mihomo_client_proxy_providers | ak1ra_lab.network.mihomo_proxy_profile(
+           mihomo_client_extra_tiers, _mihomo_client_regions, _mihomo_client_payload_files) }}
+  no_log: true

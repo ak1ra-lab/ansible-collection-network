@@ -27,26 +27,22 @@ mihomo_client_binary: /usr/local/bin/mihomo
 _mihomo_client_sysctl_file: /etc/sysctl.d/90-ansible-mihomo-client-gateway.conf
 _mihomo_client_modules_file: /etc/modules-load.d/ansible-mihomo-client.conf
 
-# The selfhost provider file is written by the role from the inline list and
-# the mihomo_server artifacts.  A change notifies the restart handler because
-# mihomo's provider hot reload can leave stale nodes in memory.
-_mihomo_client_selfhost_provider: "{{ mihomo_client_etc_dir }}/providers/selfhost.yaml"
-
-# Shipped profile template for the selected tier.  Validation compares the
-# effective mihomo_client_config_template with this to tell the plain default
-# apart from an explicit (possibly selfhost-tier) template override.
-_mihomo_client_default_config_template: >-
-  {{ 'etc/mihomo/config.selfhost.yaml.j2'
-     if mihomo_client_selfhost_tier | default(false) | ansible.builtin.bool
-     else 'etc/mihomo/config.yaml.j2' }}
-
-# Naming contract of the self-hosted nodes: the tag is what the selfhost-tier
-# template's `selfhost|自建` group filters match (the plain template merges
-# the nodes into the normal region groups; keep the tag in sync when editing
-# a copied template).  The role only validates the tag and uniqueness of the
-# nodes it renders, not the region tokens (the region regexes live in the
-# templates).
-_mihomo_client_selfhost_pattern: "selfhost|自建"
+_mihomo_client_regions:
+  sg:
+    label: 🇸🇬 新加坡节点
+    regex: '(?i:\bSG[P]?\d*\b|Singapore|新加坡|狮城)'
+  hk:
+    label: 🇭🇰 香港节点
+    regex: '(?i:\bHK[G]?\d*\b|Hong.*?Kong|\bHKT\b|\bHKBN\b|\bHGC\b|\bWTT\b|\bCMI\b|香港)'
+  tw:
+    label: 🇹🇼 台湾节点
+    regex: '(?i:\bTW[N]?\d*\b|Taiwan|新北|彰化|\bCHT\b|台湾|[^-]台|\bHINET\b)'
+  jp:
+    label: 🇯🇵 日本节点
+    regex: '(?i:\bJP[N]?\d*\b|Japan|Tokyo|Osaka|Saitama|日本|东京|大阪|埼玉)'
+  us:
+    label: 🇺🇸 美国节点
+    regex: '(?i:\bUS[A]?\d*\b|America|United.*?States|美国|[^-]美|波特兰|达拉斯|俄勒冈|凤凰城|费利蒙|硅谷|拉斯维加斯|洛杉矶|圣何塞|圣克拉拉|西雅图|芝加哥)'
 
 # Loop input for tasks/data_files.yml: the release data file(s) the profile
 # depends on.  `src` (an explicit controller-local path or URL) takes

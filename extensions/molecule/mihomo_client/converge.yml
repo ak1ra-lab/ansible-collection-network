@@ -6,10 +6,11 @@
 # converged with the default gateway mode, so the LAN-gateway sysctl drop-in
 # is deployed and asserted in verify.yml (and removed again by cleanup.yml).
 #
-# Two synthetic inline self-hosted nodes plus one node loaded from a
-# controller-local artifact exercise the providers/selfhost.yaml rendering,
-# the artifact merge path, the naming contract and the default plain
-# profile's selfhost-to-region merge (they are never dialed).
+# Synthetic inline nodes loaded from `payload` and a controller-local
+# artifact exercise the base tier's region groups. A separate residential
+# provider is an extra tier with a regional dialer, so the run also covers
+# provider scoping, tier labels, chain-only SOCKS5 landings and the default
+# suppression of extra-tier catch-all groups (none of the nodes are reachable).
 #
 # The Clash API secret is left unset: the role generates it and writes the
 # playbook-adjacent host_vars file, which Ansible auto-loads on the
@@ -45,46 +46,50 @@
         dest: /tmp/molecule-mihomo-client/molecule-node03.proxies.yml
         mode: "0644"
 
-- name: "validate a custom selfhost-tier template without the tier flag"
-  hosts: all
-  gather_facts: false
-  vars:
-    # A custom template can already be the selfhost-tier profile; the chain
-    # profile validation must accept that without mihomo_client_selfhost_tier.
-    mihomo_client_config_template: etc/mihomo/config.selfhost.yaml.j2
-    mihomo_client_selfhost_chain_enabled: true
-    mihomo_client_proxy_providers:
-      airport:
-        type: http
-        url: https://example.invalid/sub
-  tasks:
-    - name: run only the mihomo_client contract validation
-      ansible.builtin.include_role:
-        name: ak1ra_lab.network.mihomo_client
-        tasks_from: validation
-
 - name: "apply the mihomo client (mihomo_client_state: present)"
   hosts: all
   gather_facts: true
   vars:
-    mihomo_client_selfhost_proxies:
-      - name: selfhost-US-molecule-node01-ss
-        type: ss
-        server: 192.0.2.10
-        port: 8388
-        cipher: 2022-blake3-aes-128-gcm
-        password: "bW9sZWN1bGUtdGVzdC0wMQ=="
-        udp: true
-      - name: 自建-HK-molecule-node02-trojan
-        type: trojan
-        server: 192.0.2.11
-        port: 8443
-        password: molecule-trojan-password
-        udp: true
-        sni: 192.0.2.11
-        skip-cert-verify: true
-    mihomo_client_selfhost_files:
-      - /tmp/molecule-mihomo-client/molecule-node03.proxies.yml
+    mihomo_client_proxy_providers:
+      selfhost:
+        type: inline
+        payload:
+          - name: selfhost-US-molecule-node01-ss
+            type: ss
+            server: 192.0.2.10
+            port: 8388
+            cipher: 2022-blake3-aes-128-gcm
+            password: "bW9sZWN1bGUtdGVzdC0wMQ=="
+            udp: true
+          - name: 自建-HK-molecule-node02-trojan
+            type: trojan
+            server: 192.0.2.11
+            port: 8443
+            password: molecule-trojan-password
+            udp: true
+            sni: 192.0.2.11
+            skip-cert-verify: true
+        payload_files:
+          - /tmp/molecule-mihomo-client/molecule-node03.proxies.yml
+      residential:
+        type: inline
+        payload:
+          - name: residential-US-molecule-node04-socks5
+            type: socks5
+            server: 192.0.2.30
+            port: 1080
+            username: molecule
+            password: molecule-residential
+        # Residential proxies need an upstream before they can be dialed.
+        dialer_by_region:
+          us: "🇺🇸 美国节点 - AUTO"
+    # A tier is a label over one or more providers. Leaving `selfhost`
+    # unclaimed keeps it in the base tier; `residential` gets its own select
+    # groups and is excluded from the base catch-all.
+    mihomo_client_extra_tiers:
+      - name: residential
+        label: 住宅
+        types: [select]
     # Exercise the conditional inline custom rule sets: the internal set
     # (with its nameservers) and the direct set (provider, rule and DNS
     # policy entry) must appear; the other custom sets must stay out.

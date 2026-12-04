@@ -6,10 +6,10 @@
 Coverage follows the mihomo-setup incident and provider contracts:
 
 * the proxy-provider normalization (derived cache paths, reserved
-  `selfhost` name, self-hosted file provider injection or omission),
-* the self-hosted node naming contract (selfhost tag, unique names, and the
-  optional region-regex check), so nodes that would silently vanish from
-  the selfhost-tier profile's `*-自建` groups fail the play.
+  `selfhost` name, optional self-hosted file provider injection),
+* the static node naming contract (optional selfhost tag, unique names, and
+  the optional region-regex check), so nodes that would silently vanish
+  from a caller's region groups fail the play.
 """
 
 from __future__ import annotations

@@ -22,21 +22,10 @@ argument_specs:
           - local
         default: gateway
         required: false
-      mihomo_client_selfhost_tier:
-        description: Keep self-hosted nodes in a separate *-自建 tier for chain-proxy deployments instead of merging them into
-          the normal region groups. Required when automatic chain expansion is enabled.
-        type: bool
-        default: false
-        required: false
       mihomo_client_config_template:
-        description: Profile template rendered to <mihomo_client_etc_dir>/config.yaml. Defaults to the plain or selfhost-tier
-          shipped template.
+        description: Template rendered to the managed config.yaml.
         type: str
-        default: >-
-          {{ 'etc/mihomo/config.selfhost.yaml.j2'
-             if mihomo_client_selfhost_tier | ansible.builtin.bool
-             else 'etc/mihomo/config.yaml.j2' }}
-        required: false
+        default: etc/mihomo/config.yaml.j2
       mihomo_client_mixed_port:
         description: Local mixed HTTP/SOCKS5 inbound port rendered into the mihomo profile.
         type: int
@@ -72,70 +61,48 @@ argument_specs:
         default: true
         required: false
       mihomo_client_proxy_providers:
-        description: Proxy provider subscriptions keyed by provider name. Real subscription URLs are credentials.
+        description:
+          - Named Mihomo providers (http, inline, file). HTTP providers receive a default cache path.
+          - Inline payload_files names controller files containing a proxies list, appended after payload.
+          - dialer_by_region maps region IDs to generated leaf group names. Static nodes require an unambiguous match.
+            Dynamic providers apply overrides on refresh and reject unmatched nodes.
+          - Static chain_variants accepts protocols to clone, suffix (default -chain), default_dialer and udp (default false).
+            HTTP/SOCKS5 landings use a dialer on the original node. Other listed protocols retain the original.
+          - Provider health-check settings override the profile defaults. Store credentials in vault.
         type: dict
         default: {}
-        required: false
         no_log: true
-      mihomo_client_selfhost_proxies:
-        description: Inline clash proxy mappings for providers/selfhost.yaml.
+      mihomo_client_extra_tiers:
+        description: Ordered extra tiers. Unclaimed providers form the base tier.
         type: list
         elements: dict
         default: []
-        required: false
-        no_log: true
-      mihomo_client_selfhost_files:
-        description: Controller-local mihomo_server artifact files merged after the inline self-hosted nodes.
-        type: list
-        elements: str
-        default: []
-        required: false
-      mihomo_client_selfhost_chain_enabled:
-        description: Clone chainable self-hosted nodes into <name>-chain variants with a dialer-proxy. Requires
-          mihomo_client_selfhost_tier and at least one proxy provider.
-        type: bool
-        default: false
-        required: false
-      mihomo_client_selfhost_chain_protocols:
-        description: Self-hosted landing protocols allowed to use a chain proxy. HTTP and SOCKS5 are chain-only
-          (dialer-proxy is written in place, no direct variant); every other listed protocol keeps the direct node
-          and gets a chained clone. No protocol is cloned by default; add ``ss`` when mihomo_server runs
-          shadowsocks.
-        type: list
-        elements: str
-        default:
-          - http
-          - socks5
-        required: false
-      mihomo_client_selfhost_chain_suffix:
-        description: Suffix appended to the chained clone's node name. Must start with a hyphen.
-        type: str
-        default: '-chain'
-        required: false
-      mihomo_client_selfhost_chain_dialers:
-        description: Mapping of region token (US/SG/JP/HK/TW) to the airport group used as the chained clone's
-          dialer-proxy.
-        type: dict
-        default:
-          SG: 🇸🇬 新加坡节点 - AUTO
-          HK: 🇭🇰 香港节点 - AUTO
-          TW: 🇹🇼 台湾节点 - AUTO
-          JP: 🇯🇵 日本节点 - AUTO
-          US: 🇺🇸 美国节点 - AUTO
-        required: false
-      mihomo_client_selfhost_chain_default_dialer:
-        description: Dialer for self-hosted nodes whose name carries no known region token. Empty fails instead of
-          chaining through an unrelated region.
-        type: str
-        default: 🚀 所有节点 - AUTO
-        required: false
-      mihomo_client_selfhost_chain_udp:
-        description: UDP setting for every generated chain node, both clones and HTTP/SOCKS5 chain-only landings.
-          HTTP has no UDP and ignores it; a mihomo_server generic SOCKS5 landing also requires
-          mihomo_server_proxy_udp there. Keep false unless UDP through the specific airport chain has been verified.
-        type: bool
-        default: false
-        required: false
+        options:
+          name:
+            description: Unique tier ID.
+            type: str
+            required: true
+          label:
+            description: Suffix for generated group names. Defaults to name.
+            type: str
+          providers:
+            description: Providers owned by this tier. Defaults to the provider of the same name.
+            type: list
+            elements: str
+          regions:
+            description: Ordered region IDs from the role region catalog (the shipped defaults are sg, hk, tw, jp, us).
+              Inferred for inline payloads. Required for http or file.
+            type: list
+            elements: str
+          types:
+            description: Group types for each region and the optional tier catch-all. Defaults to both types.
+            type: list
+            elements: str
+            choices: [select, url-test]
+          catch_all:
+            description: Create the tier's 🚀 所有节点 group. Defaults to false for extra tiers; the base tier always creates one.
+            type: bool
+            default: false
       mihomo_client_custom_internal_nameservers:
         description: Resolvers for custom-internal-rule-set. Required when mihomo_client_custom_internal_rule_set_payload
           is set.

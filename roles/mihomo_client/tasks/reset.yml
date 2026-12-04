@@ -4,7 +4,8 @@
 #
 # Deliberately left in place:
 #   - /etc/mihomo/providers/  - subscription caches and node data (and any
-#                               manually maintained providers)
+#                               manually maintained providers); the obsolete
+#                               role-managed selfhost.yaml is retired below
 #   - /etc/mihomo/cache.db    - store-selected history
 #   - /etc/mihomo/BundleMRS.7z, rules/
 #                             - downloaded data file and the extraction
@@ -40,10 +41,11 @@
     path: "{{ mihomo_client_etc_dir }}/config.yaml"
     state: absent
 
-- name: remove the self-hosted provider file
-  ansible.builtin.file:
-    path: "{{ _mihomo_client_selfhost_provider }}"
-    state: absent
+- name: retire the old selfhost provider when using managed provider inputs
+  when:
+    - mihomo_client_config_template == 'etc/mihomo/config.yaml.j2'
+    - mihomo_client_proxy_providers.values() | selectattr('type', 'defined') | selectattr('type', 'eq', 'file') | list | length == 0
+  ansible.builtin.include_tasks: legacy_provider.yml
 
 - name: remove the LAN-gateway sysctl drop-in
   ansible.builtin.file:

@@ -3,10 +3,11 @@
 # service identity, data files, profile, tun persistence, gateway sysctl and
 # the service.  The binary itself is deployed by
 # ak1ra_lab.network.mihomo_install, which the consumer composition in
-# ansible-playbooks-services applies before this role.  Profile and provider
-# changes both restart the service via handlers: mihomo's provider hot reload
-# is not reliable for every change (for example REALITY/JLS target updates can
-# leave stale nodes in memory), so the role does not depend on it.
+# ansible-playbooks-services applies before this role.  Profile changes
+# (including inline provider payloads) restart the service via handlers:
+# mihomo's provider hot reload is not reliable for every change (for example
+# REALITY/JLS target updates can leave stale nodes in memory), so the role
+# does not depend on it.
 
 - name: ensure the mihomo system group exists
   ansible.builtin.group:
@@ -51,82 +52,69 @@
       composition does) or install it on the host out of band
     quiet: true
 
+# Older cores ignore unknown YAML keys, including empty-fallback. Probe the
+# parser before replacing a working configuration, including on custom builds.
+# The probe profile is a real file owned by the service user: runuser drops
+# access to the invoking user's stdin, so -f /dev/stdin fails with EACCES.
+- name: check that the installed core enforces empty group fallback
+  when: mihomo_client_config_template == 'etc/mihomo/config.yaml.j2'
+  block:
+    - name: create the empty-fallback capability probe file
+      ansible.builtin.tempfile:
+        state: file
+        suffix: .yaml
+      register: _mihomo_client_fallback_probe_file
+      check_mode: false
+      changed_when: false
+
+    - name: write the empty-fallback capability probe profile
+      ansible.builtin.copy:
+        content: |
+          proxy-groups:
+            - name: capability-check
+              type: select
+              proxies: [REJECT]
+              empty-fallback: MISSING-FALLBACK-PROBE
+        dest: "{{ _mihomo_client_fallback_probe_file.path }}"
+        owner: "{{ mihomo_client_user }}"
+        group: "{{ mihomo_client_group }}"
+        mode: "0600"
+      check_mode: false
+      changed_when: false
+
+    - name: run the empty-fallback capability probe
+      ansible.builtin.command:
+        argv:
+          - runuser
+          - -u
+          - "{{ mihomo_client_user }}"
+          - --
+          - "{{ mihomo_client_binary }}"
+          - -t
+          - -d
+          - "{{ mihomo_client_etc_dir }}"
+          - -f
+          - "{{ _mihomo_client_fallback_probe_file.path }}"
+      register: _mihomo_client_fallback_probe
+      changed_when: false
+      check_mode: false
+      failed_when: >-
+        _mihomo_client_fallback_probe.rc == 0 or
+        'MISSING-FALLBACK-PROBE' not in (_mihomo_client_fallback_probe.stdout ~ _mihomo_client_fallback_probe.stderr)
+  always:
+    - name: remove the empty-fallback capability probe file
+      when:
+        - mihomo_client_config_template == 'etc/mihomo/config.yaml.j2'
+        - _mihomo_client_fallback_probe_file is defined
+      ansible.builtin.file:
+        path: "{{ _mihomo_client_fallback_probe_file.path }}"
+        state: absent
+      check_mode: false
+      changed_when: false
+
 - name: fetch the profile data files (BundleMRS.7z)
   when: mihomo_client_rule_provider_base_url | length == 0
   ansible.builtin.import_tasks: data_files.yml
-
-# The file lookup is the whole set_fact expression on purpose: ansible-core
-# 2.19+ defers plugin errors inside a larger expression behind an opaque
-# CapturedExceptionMarker, while the plain form reports the unreadable file
-# by path (relative entries resolve against the role/playbook directories,
-# not the working directory).
-- name: read the self-hosted artifact files
-  when: mihomo_client_selfhost_files | length > 0
-  ansible.builtin.set_fact:
-    _mihomo_client_artifact_file: >-
-      {{ lookup('ansible.builtin.file', selfhost_file) | ansible.builtin.from_yaml }}
-  no_log: true
-  register: _mihomo_client_artifact_reads
-  loop: "{{ mihomo_client_selfhost_files }}"
-  loop_control:
-    loop_var: selfhost_file
-    label: "{{ selfhost_file | ansible.builtin.basename }}"
-
-- name: validate loaded self-hosted artifact file shape
-  when: mihomo_client_selfhost_files | length > 0
-  ansible.builtin.assert:
-    that:
-      - artifact_read['ansible_facts']['_mihomo_client_artifact_file'] is mapping
-      - "'proxies' in artifact_read['ansible_facts']['_mihomo_client_artifact_file']"
-      - artifact_read['ansible_facts']['_mihomo_client_artifact_file']['proxies'] is sequence
-      - artifact_read['ansible_facts']['_mihomo_client_artifact_file']['proxies'] is not string
-    fail_msg: >-
-      self-hosted artifact file {{ artifact_read.selfhost_file }} must be a YAML
-      mapping containing a 'proxies' list.
-    quiet: true
-  no_log: true
-  loop: "{{ _mihomo_client_artifact_reads.results | default([]) }}"
-  loop_control:
-    loop_var: artifact_read
-    label: "{{ artifact_read.selfhost_file | ansible.builtin.basename }}"
-
-- name: set the effective self-hosted node list
-  ansible.builtin.set_fact:
-    _mihomo_client_selfhost_nodes: >-
-      {{ ({'proxies': mihomo_client_selfhost_proxies
-                     + (_mihomo_client_artifact_reads.results | default([])
-                        | map(attribute='ansible_facts._mihomo_client_artifact_file.proxies')
-                        | ansible.builtin.flatten),
-          'selfhost_pattern': _mihomo_client_selfhost_pattern,
-          'chain': {'enabled': mihomo_client_selfhost_chain_enabled,
-                    'protocols': mihomo_client_selfhost_chain_protocols,
-                    'suffix': mihomo_client_selfhost_chain_suffix,
-                    'dialers': mihomo_client_selfhost_chain_dialers,
-                    'default_dialer': mihomo_client_selfhost_chain_default_dialer,
-                    'udp': mihomo_client_selfhost_chain_udp }}
-         | ak1ra_lab.network.mihomo_selfhost_proxies)['proxies'] }}
-  no_log: true
-
-# HTTP/SOCKS5 chain-only landings (or explicit dialer-proxy nodes) always
-# receive a dialer-proxy even when mihomo_client_selfhost_chain_enabled is
-# false; guard against dialer-proxy self-recursion on the plain profile.
-- name: validate selfhost-tier and airport providers for chained self-hosted nodes
-  when:
-    - >-
-      _mihomo_client_selfhost_nodes
-      | selectattr('dialer-proxy', 'defined')
-      | list | length > 0
-  ansible.builtin.assert:
-    that:
-      - >-
-        (mihomo_client_selfhost_tier | ansible.builtin.bool)
-        or (mihomo_client_config_template != _mihomo_client_default_config_template)
-      - mihomo_client_proxy_providers | length > 0
-    fail_msg: >-
-      self-hosted nodes carrying dialer-proxy (including HTTP/SOCKS5 chain-only
-      landings) require mihomo_client_selfhost_tier: true (or a custom template)
-      and at least one proxy provider to avoid dialer self-recursion.
-    quiet: true
 
 - name: generate the Clash API secret and persist it
   ansible.builtin.import_tasks: generate_api_secret.yml
@@ -142,16 +130,11 @@
   notify:
     - mihomo_client restart mihomo.service
 
-- name: template the self-hosted provider
-  ansible.builtin.template:
-    src: etc/mihomo/providers/selfhost.yaml.j2
-    dest: "{{ _mihomo_client_selfhost_provider }}"
-    owner: "{{ mihomo_client_user }}"
-    group: "{{ mihomo_client_group }}"
-    mode: "0640"
-  no_log: true
-  notify:
-    - mihomo_client restart mihomo.service
+- name: retire the old selfhost provider when using managed provider inputs
+  when:
+    - mihomo_client_config_template == 'etc/mihomo/config.yaml.j2'
+    - mihomo_client_proxy_providers.values() | selectattr('type', 'defined') | selectattr('type', 'eq', 'file') | list | length == 0
+  ansible.builtin.include_tasks: legacy_provider.yml
 
 - name: ensure the controller-local artifacts directory exists
   when: mihomo_client_local_artifacts_dir | length > 0

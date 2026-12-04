@@ -67,6 +67,22 @@
           containers must run privileged (see the inventory).
         quiet: true
 
+    - name: create the legacy provider directory
+      ansible.builtin.file:
+        path: /etc/mihomo/providers
+        state: directory
+        mode: "0750"
+
+    - name: seed a provider from a pre-tier deployment
+      ansible.builtin.copy:
+        dest: /etc/mihomo/providers/selfhost.yaml
+        mode: "0600"
+        content: |
+          # Ansible managed
+          # Managed by ak1ra_lab.network.mihomo_client
+          ---
+          proxies: []
+
 - name: seed a legacy .yaml Clash API secret for one managed node
   hosts: localhost
   gather_facts: false
