@@ -156,6 +156,18 @@ def test_plain_profile_structure(mihomo_client_defaults: dict[str, Any]) -> None
     assert_common_sections(profile)
 
 
+def test_empty_provider_profile_renders_direct_only(mihomo_client_defaults: dict[str, Any]) -> None:
+    variables = profile_vars(mihomo_client_defaults)
+    variables["mihomo_client_proxy_providers"] = {}
+
+    profile = render_profile(variables)
+
+    assert profile["proxy-providers"] == {}
+    groups = {group["name"]: group for group in profile["proxy-groups"]}
+    assert groups["PROXY"]["proxies"] == ["DIRECT"]
+    assert groups["AI"]["proxies"] == ["REJECT"]
+
+
 def test_provider_health_check_settings_override_defaults(mihomo_client_defaults: dict[str, Any]) -> None:
     variables = profile_vars(mihomo_client_defaults)
     airport = variables["mihomo_client_proxy_providers"]["airport-a"]

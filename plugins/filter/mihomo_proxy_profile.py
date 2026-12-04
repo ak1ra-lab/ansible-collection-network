@@ -25,7 +25,9 @@ description:
     additional-suffix renames because Mihomo applies the rename before the generated runtime expressions.
 options:
   _input:
-    description: Mapping of provider names to native provider options and optional role extensions.
+    description:
+      - Mapping of provider names to native provider options and optional role extensions.
+      - An empty mapping renders the top-level selectors with their DIRECT and REJECT members.
     type: dict
     required: true
   tiers:
@@ -263,8 +265,8 @@ def _tiers(providers: dict, extra: list, regions: dict) -> list[tuple]:
 
 def mihomo_proxy_profile(raw: dict, tiers: list, regions: dict, artifacts: dict | None = None) -> dict:
     """Build both native sections and check all managed dialer references."""
-    if not isinstance(raw, dict) or not raw or not isinstance(tiers, list):
-        raise AnsibleFilterError("expected non-empty providers and a tier list")
+    if not isinstance(raw, dict) or not isinstance(tiers, list):
+        raise AnsibleFilterError("expected a provider mapping and a tier list")
     if not isinstance(regions, dict):
         raise AnsibleFilterError("regions must be a mapping")
     if artifacts is not None and not isinstance(artifacts, dict):

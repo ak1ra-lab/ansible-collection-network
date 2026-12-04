@@ -7,3 +7,4 @@ minor_changes:
   - mihomo_client - extra tiers omit their ``所有节点`` catch-all group by default; set ``catch_all`` to true on a tier to create it. The base tier always keeps its catch-all.
 bugfixes:
   - mihomo_client - reject HTTP/file ``dialer_by_region`` combined with native ``proxy-name``, ``additional-prefix`` or ``additional-suffix`` renames; Mihomo applies the rename before the generated expressions and could leave nodes on ``REJECT``.
+  - mihomo_client - keep an empty ``mihomo_client_proxy_providers`` mapping valid; it renders the top-level selectors with their DIRECT and REJECT members instead of failing during profile generation.

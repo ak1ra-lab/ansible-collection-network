@@ -255,7 +255,8 @@ HTTP/file providers cannot combine `dialer_by_region` with native
 `override.proxy-name`, `override.additional-prefix` or
 `override.additional-suffix`: Mihomo applies those renames before the generated
 expressions, so the controller cannot map the final names to regions. Use a
-shared upstream or remove the rename.
+shared upstream or remove the rename. An empty provider mapping is valid and
+renders the top-level selectors with their `DIRECT` and `REJECT` members.
 
 ### Migration from the paired templates
 

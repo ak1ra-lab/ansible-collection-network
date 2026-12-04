@@ -72,6 +72,7 @@ argument_specs:
             For proxy-name replacements or override-expr, specify tier regions and supply any required upstreams explicitly.
           - HTTP/file providers cannot combine dialer_by_region with native proxy-name, additional-prefix or additional-suffix renames.
             Use a shared dialer-proxy or remove the rename.
+          - An empty mapping is valid and renders the top-level selectors with their DIRECT and REJECT members.
           - Static chain_variants accepts protocols to clone, suffix (default -chain), default_dialer and udp (default false).
             HTTP/SOCKS5 landings use a dialer on the original node. Other listed protocols retain the original.
           - Provider health-check settings override the profile defaults. Store credentials in vault.

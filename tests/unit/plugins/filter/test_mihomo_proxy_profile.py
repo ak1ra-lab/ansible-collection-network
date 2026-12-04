@@ -88,6 +88,16 @@ def test_extra_tier_without_regions_or_catch_all_fails() -> None:
         mihomo_proxy_profile({"homes": AIRPORT}, [{"name": "homes", "regions": []}], REGIONS)
 
 
+def test_empty_providers_render_direct_only_groups() -> None:
+    profile = mihomo_proxy_profile({}, [], REGIONS)
+    assert profile["proxy-providers"] == {}
+    groups = {group["name"]: group for group in profile["proxy-groups"]}
+    assert groups["PROXY"]["proxies"] == ["DIRECT"]
+    assert groups["AI"]["proxies"] == ["REJECT"]
+    assert "default-selected" not in groups["PROXY"]
+    assert all(group["empty-fallback"] == "REJECT" for group in groups.values())
+
+
 @pytest.mark.parametrize("kind", ["http", "file"])
 @pytest.mark.parametrize(
     "rename",
