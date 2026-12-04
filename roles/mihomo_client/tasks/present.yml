@@ -52,64 +52,43 @@
       composition does) or install it on the host out of band
     quiet: true
 
-# Older cores ignore unknown YAML keys, including empty-fallback. Probe the
-# parser before replacing a working configuration, including on custom builds.
-# The probe profile is a real file owned by the service user: runuser drops
-# access to the invoking user's stdin, so -f /dev/stdin fails with EACCES.
-- name: check that the installed core enforces empty group fallback
-  when: mihomo_client_config_template == 'etc/mihomo/config.yaml.j2'
+# Use Mihomo's stdin mode so runuser can pass the already-open input to the
+# core. The service user and data directory exist after a real deployment.
+- name: probe the features used by the shipped profile
+  when:
+    - mihomo_client_config_template == 'etc/mihomo/config.yaml.j2'
+    - not ansible_check_mode
+  vars:
+    _mihomo_client_probe_argv: [runuser, -u, "{{ mihomo_client_user }}", --, "{{ mihomo_client_binary }}", -t, -d, "{{ mihomo_client_etc_dir }}", -f, "-"]
   block:
-    - name: create the empty-fallback capability probe file
-      ansible.builtin.tempfile:
-        state: file
-        suffix: .yaml
-      register: _mihomo_client_fallback_probe_file
-      check_mode: false
-      changed_when: false
-
-    - name: write the empty-fallback capability probe profile
-      ansible.builtin.copy:
-        content: |
+    - name: check that the installed core enforces empty group fallback
+      ansible.builtin.command:
+        argv: "{{ _mihomo_client_probe_argv }}"
+        stdin: |
           proxy-groups:
             - name: capability-check
               type: select
               proxies: [REJECT]
               empty-fallback: MISSING-FALLBACK-PROBE
-        dest: "{{ _mihomo_client_fallback_probe_file.path }}"
-        owner: "{{ mihomo_client_user }}"
-        group: "{{ mihomo_client_group }}"
-        mode: "0600"
-      check_mode: false
-      changed_when: false
-
-    - name: run the empty-fallback capability probe
-      ansible.builtin.command:
-        argv:
-          - runuser
-          - -u
-          - "{{ mihomo_client_user }}"
-          - --
-          - "{{ mihomo_client_binary }}"
-          - -t
-          - -d
-          - "{{ mihomo_client_etc_dir }}"
-          - -f
-          - "{{ _mihomo_client_fallback_probe_file.path }}"
       register: _mihomo_client_fallback_probe
       changed_when: false
-      check_mode: false
       failed_when: >-
         _mihomo_client_fallback_probe.rc == 0 or
         'MISSING-FALLBACK-PROBE' not in (_mihomo_client_fallback_probe.stdout ~ _mihomo_client_fallback_probe.stderr)
-  always:
-    - name: remove the empty-fallback capability probe file
-      when:
-        - mihomo_client_config_template == 'etc/mihomo/config.yaml.j2'
-        - _mihomo_client_fallback_probe_file is defined
-      ansible.builtin.file:
-        path: "{{ _mihomo_client_fallback_probe_file.path }}"
-        state: absent
-      check_mode: false
+
+    - name: check that the installed core applies provider override expressions
+      when: >-
+        _mihomo_client_proxy_profile['proxy-providers'].values() | selectattr('override', 'defined')
+        | selectattr('override.override-expr', 'defined') | list | length > 0
+      ansible.builtin.command:
+        argv: "{{ _mihomo_client_probe_argv }}"
+        stdin: |
+          proxy-providers:
+            capability-check:
+              type: inline
+              payload: [{name: probe, type: requires-override-expr}]
+              override:
+                override-expr: ['.type = "direct"']
       changed_when: false
 
 - name: fetch the profile data files (BundleMRS.7z)
@@ -126,15 +105,14 @@
     owner: "{{ mihomo_client_user }}"
     group: "{{ mihomo_client_group }}"
     mode: "0640"
+    # Open Ansible's private staging file before dropping privileges. Mihomo
+    # reads that descriptor and resolves providers against its real data dir.
+    validate: >-
+      sh -c 'exec "$@" < "$0"' "%s" runuser -u {{ mihomo_client_user | ansible.builtin.quote }} --
+      {{ mihomo_client_binary | ansible.builtin.quote }} -t -d {{ mihomo_client_etc_dir | ansible.builtin.quote }} -f -
   no_log: true
   notify:
     - mihomo_client restart mihomo.service
-
-- name: retire the old selfhost provider when using managed provider inputs
-  when:
-    - mihomo_client_config_template == 'etc/mihomo/config.yaml.j2'
-    - mihomo_client_proxy_providers.values() | selectattr('type', 'defined') | selectattr('type', 'eq', 'file') | list | length == 0
-  ansible.builtin.include_tasks: legacy_provider.yml
 
 - name: ensure the controller-local artifacts directory exists
   when: mihomo_client_local_artifacts_dir | length > 0
@@ -231,6 +209,12 @@
       - -d
       - "{{ mihomo_client_etc_dir }}"
   changed_when: false
+
+- name: retire the old selfhost provider when using managed provider inputs
+  when:
+    - mihomo_client_config_template == 'etc/mihomo/config.yaml.j2'
+    - mihomo_client_proxy_providers.values() | selectattr('type', 'defined') | selectattr('type', 'eq', 'file') | list | length == 0
+  ansible.builtin.include_tasks: legacy_provider.yml
 
 # Immediately before starting mihomo: free the systemd-resolved stub port and
 # take over /etc/resolv.conf (see tasks/systemd_resolved.yml).

@@ -17,7 +17,7 @@
          }) }}
   loop: >-
     {{ mihomo_client_proxy_providers.values() | selectattr('payload_files', 'defined')
-       | map(attribute='payload_files') | ansible.builtin.flatten(levels=1) | unique | list }}
+       | map(attribute='payload_files') | ansible.builtin.flatten(levels=1) | unique(case_sensitive=true) | list }}
   loop_control:
     loop_var: payload_file
   no_log: true

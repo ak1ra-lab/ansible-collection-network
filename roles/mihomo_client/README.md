@@ -229,7 +229,10 @@ mihomo_client_extra_tiers:
     types: [select]
 ```
 
-Inline tiers infer the regions represented by their node names. Specify
+Inline tiers infer regions from node names including native prefixes and suffixes.
+When an inline provider uses `override.proxy-name` or `override.override-expr`,
+specify its tier regions and any required dialers explicitly, since Mihomo
+evaluates those transformations at load time. Specify
 `regions: [us, jp]` for an HTTP/file tier or to pin the displayed regions.
 Extra tiers omit their catch-all by default; set `catch_all: true` to create
 `🚀 所有节点 - <label>`. An empty region list is therefore valid only with
@@ -239,13 +242,15 @@ live in `vars/main.yml` (`_mihomo_client_regions`) and are passed to the
 filter, so a custom region catalog is a role-var override rather than a
 template edit.
 
-For one shared upstream, use native `override.dialer-proxy`. For regional
+For one shared upstream, use native `override.dialer-proxy` or provider-level
+`dialer-proxy`. For regional
 upstreams use `dialer_by_region`. Inline HTTP/SOCKS5 landings require an
 upstream. A static provider with `chain_variants` keeps an original and
 a suffixed copy for listed protocols such as SS; HTTP/SOCKS5 receive their
 dialer in place. Managed dialers target generated provider groups and the
 provider dependency graph must be acyclic. HTTP/file sources with regional
 dialers require runtime `override-expr` support (tested on Mihomo v1.19.34).
+The role probes the installed host core for this capability when the profile uses it.
 
 ### Migration from the paired templates
 
@@ -257,7 +262,8 @@ and `catch_all: true` for the old `🚀 所有节点 - 自建` group.
 Move the regional chain mapping to `dialer_by_region` using lowercase IDs.
 Move clone protocols, suffix, fallback dialer and UDP settings into
 `chain_variants`. Remove explicit references to `config.selfhost.yaml.j2`.
-The role retires the old `providers/selfhost.yaml` by its ownership header.
+The role validates the candidate profile as the service user before replacing
+`config.yaml`, then retires the old `providers/selfhost.yaml` by its ownership header.
 With custom templates or file providers, review that file manually.
 
 ### Subscription artifact

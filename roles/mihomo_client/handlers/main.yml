@@ -5,6 +5,7 @@
     daemon_reload: true
 
 - name: mihomo_client restart mihomo.service
+  when: not ansible_check_mode or (_mihomo_client_unit_pre_stat.stat.exists | default(true))
   listen: systemctl restart mihomo.service
   ansible.builtin.systemd_service:
     name: mihomo.service
