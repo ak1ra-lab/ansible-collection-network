@@ -251,6 +251,11 @@ dialer in place. Managed dialers target generated provider groups and the
 provider dependency graph must be acyclic. HTTP/file sources with regional
 dialers require runtime `override-expr` support (tested on Mihomo v1.19.34).
 The role probes the installed host core for this capability when the profile uses it.
+HTTP/file providers cannot combine `dialer_by_region` with native
+`override.proxy-name`, `override.additional-prefix` or
+`override.additional-suffix`: Mihomo applies those renames before the generated
+expressions, so the controller cannot map the final names to regions. Use a
+shared upstream or remove the rename.
 
 ### Migration from the paired templates
 

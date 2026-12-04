@@ -21,6 +21,8 @@ name: mihomo_proxy_profile
 short_description: Build provider-scoped Mihomo groups and proxy providers
 description:
   - Normalizes inline artifacts and dialers, creates tier groups, and checks provider dependencies.
+  - File and HTTP regional dialers reject native proxy-name, additional-prefix and
+    additional-suffix renames because Mihomo applies the rename before the generated runtime expressions.
 options:
   _input:
     description: Mapping of provider names to native provider options and optional role extensions.
@@ -185,6 +187,15 @@ def _providers(raw: dict, regions: dict, artifacts: dict) -> tuple[dict, dict]:
         elif kind in ("file", "http"):
             if "payload_files" in provider or "chain_variants" in provider:
                 raise AnsibleFilterError("payload_files and chain_variants require an inline provider")
+            renames = [key for key in ("proxy-name", "additional-prefix", "additional-suffix") if override.get(key)]
+            if dialers and renames:
+                # Mihomo applies these renames before override-expr, so the
+                # controller cannot infer which runtime name belongs to a
+                # region for a dynamic subscription.
+                raise AnsibleFilterError(
+                    f"{name}: dialer_by_region cannot be combined with override.{renames[0]}; "
+                    "use override.dialer-proxy instead, or remove the rename"
+                )
             if dialers:
                 # Unmatched nodes remain blocked even after subscription refresh.
                 override["dialer-proxy"] = "REJECT"

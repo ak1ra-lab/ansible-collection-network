@@ -88,6 +88,33 @@ def test_extra_tier_without_regions_or_catch_all_fails() -> None:
         mihomo_proxy_profile({"homes": AIRPORT}, [{"name": "homes", "regions": []}], REGIONS)
 
 
+@pytest.mark.parametrize("kind", ["http", "file"])
+@pytest.mark.parametrize(
+    "rename",
+    [
+        {"additional-prefix": "JP-"},
+        {"additional-suffix": "-JP"},
+        {"proxy-name": [{"pattern": "^US-", "target": "JP-"}]},
+    ],
+)
+def test_dynamic_providers_reject_renames_with_region_dialers(kind: str, rename: dict) -> None:
+    homes = {
+        "type": kind,
+        "dialer_by_region": {"us": "US - AUTO"},
+        "override": rename,
+    }
+    if kind == "http":
+        homes.update({"url": "https://homes.example/sub"})
+    else:
+        homes.update({"path": "./providers/homes.yaml"})
+    with pytest.raises(AnsibleFilterError, match="cannot be combined"):
+        mihomo_proxy_profile(
+            {"airport": AIRPORT, "homes": homes},
+            [{"name": "homes", "regions": ["us"]}],
+            REGIONS,
+        )
+
+
 def test_http_provider_regional_dialers_emit_override_expressions() -> None:
     sources = {
         "airport": AIRPORT,

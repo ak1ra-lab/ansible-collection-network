@@ -5,3 +5,5 @@ breaking_changes:
 minor_changes:
   - mihomo_client - generate the same provider and group sections for deployed and subscription profiles. Support controller payload files, per-region upstreams and optional static chain variants. HTTP/file providers with per-region dialers use Mihomo ``override-expr`` (tested on v1.19.34).
   - mihomo_client - extra tiers omit their ``所有节点`` catch-all group by default; set ``catch_all`` to true on a tier to create it. The base tier always keeps its catch-all.
+bugfixes:
+  - mihomo_client - reject HTTP/file ``dialer_by_region`` combined with native ``proxy-name``, ``additional-prefix`` or ``additional-suffix`` renames; Mihomo applies the rename before the generated expressions and could leave nodes on ``REJECT``.
