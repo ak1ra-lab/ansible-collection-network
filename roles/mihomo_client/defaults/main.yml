@@ -76,9 +76,29 @@ mihomo_client_extra_tiers: []
 # Additional rule-based top-level select groups appended after the role's
 # built-in catalog (`_mihomo_client_rule_groups` in vars/main.yml).  Each entry
 # defines a unique `name` and a `policy` preset (`strict_proxy`, `proxy`,
-# `proxy_direct`, `direct_proxy`, or `reject_direct`) so custom templates can
-# route traffic to extra selectors that inherit all generated tier groups.
+# `proxy_direct`, `direct_proxy`, or `reject_direct`) so custom rules can target
+# extra selectors that inherit all generated tier groups without editing the
+# shipped profile template.
 mihomo_client_extra_rule_groups: []
+
+# Additional rule providers merged into `rule-providers:` without copying the
+# template.  Omit `type` (or set `type: bundle`) with `behavior` (`domain` or
+# `ipcidr`) and a relative MetaCubeX `path` (e.g. `geo/geosite/tiktok.mrs`) to
+# follow `mihomo_client_rule_provider_base_url` automatically; or supply a
+# native Mihomo `http`, `file`, or `inline` provider mapping.
+mihomo_client_extra_rule_providers: {}
+
+# Additional Mihomo rules inserted after private-network rules and before
+# `DST-PORT,22,SSH` and `geosite-cn`, e.g. `RULE-SET,geosite-tiktok,TikTok` or
+# `DST-PORT,2222,SSH`.  Every `RULE-SET` provider and target group is validated
+# on the controller; `MATCH` is rejected because the profile appends `MATCH,FINAL`.
+mihomo_client_extra_rules: []
+
+# Additional or overriding `dns.nameserver-policy` entries (for example
+# `rule-set:work-domains: ["10.0.0.53"]` or overriding `rule-set:geosite-private`
+# with local router/Tailscale resolvers).  Referenced `rule-set:` providers must
+# exist and have `domain` behavior.
+mihomo_client_extra_dns_nameserver_policy: {}
 
 # ── Custom rule sets (inline rule providers) ─────────────────────────────────
 

@@ -130,6 +130,31 @@ argument_specs:
               - direct_proxy
               - reject_direct
             required: true
+      mihomo_client_extra_rule_providers:
+        description:
+          - Extra rule providers rendered into C(rule-providers) without copying the profile template.
+          - Omit C(type) (or set C(type=bundle)) with C(behavior) (C(domain) or C(ipcidr)) and a relative MetaCubeX
+            C(.mrs) C(path) to follow C(mihomo_client_rule_provider_base_url) automatically, or pass a native Mihomo
+            C(http), C(file), or C(inline) provider mapping.
+        type: dict
+        default: {}
+        required: false
+      mihomo_client_extra_rules:
+        description:
+          - Extra Mihomo routing rule strings inserted after private-network rules and before C(DST-PORT,22,SSH)
+            and C(geosite-cn).
+          - Referenced C(RULE-SET) providers and target groups are validated on the controller; C(MATCH) is rejected.
+        type: list
+        elements: str
+        default: []
+        required: false
+      mihomo_client_extra_dns_nameserver_policy:
+        description:
+          - Extra or overriding C(dns.nameserver-policy) entries merged after the shipped defaults.
+          - Referenced C(rule-set:) providers must exist and use C(domain) behavior.
+        type: dict
+        default: {}
+        required: false
       mihomo_client_custom_internal_nameservers:
         description: Resolvers for custom-internal-rule-set. Required when mihomo_client_custom_internal_rule_set_payload
           is set.

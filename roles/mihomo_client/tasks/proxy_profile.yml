@@ -31,3 +31,23 @@
            _mihomo_client_payload_files,
            _mihomo_client_rule_groups + mihomo_client_extra_rule_groups) }}
   no_log: true
+
+- name: normalize and validate extra rule providers, rules, and DNS policies
+  vars:
+    _mihomo_client_custom_rule_behaviors: >-
+      {{ ({'custom-internal-rule-set': 'domain'} if mihomo_client_custom_internal_rule_set_payload | length > 0 else {})
+         | ansible.builtin.combine({'custom-rejected-rule-set': 'domain'} if mihomo_client_custom_rejected_rule_set_payload | length > 0 else {})
+         | ansible.builtin.combine({'custom-rejected-rule-set-ip': 'ipcidr'} if mihomo_client_custom_rejected_rule_set_ip_payload | length > 0 else {})
+         | ansible.builtin.combine({'custom-direct-rule-set': 'domain'} if mihomo_client_custom_direct_rule_set_payload | length > 0 else {})
+         | ansible.builtin.combine({'custom-direct-rule-set-ip': 'ipcidr'} if mihomo_client_custom_direct_rule_set_ip_payload | length > 0 else {})
+         | ansible.builtin.combine({'custom-proxied-rule-set': 'domain'} if mihomo_client_custom_proxied_rule_set_payload | length > 0 else {})
+         | ansible.builtin.combine({'custom-proxied-rule-set-ip': 'ipcidr'} if mihomo_client_custom_proxied_rule_set_ip_payload | length > 0 else {}) }}
+  ansible.builtin.set_fact:
+    _mihomo_client_rule_extensions: >-
+      {{ mihomo_client_extra_rule_providers | ak1ra_lab.network.mihomo_rule_extensions(
+           mihomo_client_extra_rules,
+           mihomo_client_extra_dns_nameserver_policy,
+           _mihomo_client_builtin_rule_providers,
+           _mihomo_client_custom_rule_behaviors,
+           _mihomo_client_proxy_profile['proxy-groups'] | map(attribute='name') | list,
+           mihomo_client_rule_provider_base_url) }}

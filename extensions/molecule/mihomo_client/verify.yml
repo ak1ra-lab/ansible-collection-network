@@ -113,7 +113,7 @@
           {{ _mihomo_client_profile_data['proxy-groups'] | map(attribute='name') | list }}
       ansible.builtin.assert:
         that:
-          - _mihomo_client_profile_data['proxy-groups'] | length == 30
+          - _mihomo_client_profile_data['proxy-groups'] | length == 31
           - _mihomo_client_profile_data['proxy-groups'][0]['name'] == 'PROXY'
           - _mihomo_client_profile_data['proxy-groups'][0]['default-selected'] == '🚀 所有节点'
           - _mihomo_client_profile_data['proxy-groups'][0]['proxies'][0] == '🇸🇬 新加坡节点 - AUTO'
@@ -133,8 +133,12 @@
           - "'Games' in _mihomo_client_group_names"
           - "'DomesticMedia' in _mihomo_client_group_names"
           - "'Telegram' in _mihomo_client_group_names"
-          # 44 bundled .mrs providers plus the two custom sets exercised above.
-          - _mihomo_client_profile_data['rule-providers'] | length == 46
+          - "'Work' in _mihomo_client_group_names"
+          # 44 bundled .mrs providers, two custom sets, and one extra inline provider.
+          - _mihomo_client_profile_data['rule-providers'] | length == 47
+          - >-
+            _mihomo_client_profile_data['rule-providers']['work-domains']['payload']
+            == ['+.work.example']
           - >-
             _mihomo_client_profile_data['rule-providers']['custom-internal-rule-set']['payload']
             == ['corp.internal']
@@ -145,6 +149,8 @@
             == ['RULE-SET,geosite-category-ai-!cn,AI',
                 'RULE-SET,custom-internal-rule-set,DIRECT',
                 'RULE-SET,custom-direct-rule-set,DIRECT']
+          - "'RULE-SET,work-domains,Work' in _mihomo_client_profile_data['rules']"
+          - "'DST-PORT,2222,SSH' in _mihomo_client_profile_data['rules']"
           - "'RULE-SET,geosite-steam@cn,DIRECT' in _mihomo_client_profile_data['rules']"
           - "'RULE-SET,geosite-geolocation-!cn,PROXY' in _mihomo_client_profile_data['rules']"
           - _mihomo_client_profile_data['rules'][-2:] == ['RULE-SET,geoip-cn,DIRECT', 'MATCH,FINAL']
@@ -164,7 +170,8 @@
                 'rule-set:geosite-microsoft@cn', 'rule-set:geosite-google@cn',
                 'rule-set:geosite-cloudflare@cn', 'rule-set:geosite-aws@cn',
                 'rule-set:geosite-azure@cn', 'rule-set:geosite-steam@cn',
-                'rule-set:geosite-category-games@cn', 'rule-set:geosite-cn']
+                'rule-set:geosite-category-games@cn', 'rule-set:geosite-cn',
+                'rule-set:work-domains']
           - >-
             _mihomo_client_profile_data['dns']['nameserver-policy']['rule-set:custom-internal-rule-set']
             == ['192.168.1.1']

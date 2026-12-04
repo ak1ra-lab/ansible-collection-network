@@ -70,6 +70,9 @@
   ansible.builtin.assert:
     that:
       - mihomo_client_extra_rule_groups | ansible.builtin.type_debug == 'list'
+      - mihomo_client_extra_rule_providers | ansible.builtin.type_debug == 'dict'
+      - mihomo_client_extra_rules | ansible.builtin.type_debug == 'list'
+      - mihomo_client_extra_dns_nameserver_policy | ansible.builtin.type_debug == 'dict'
       - mihomo_client_custom_internal_nameservers | ansible.builtin.type_debug == 'list'
       - mihomo_client_custom_internal_rule_set_payload | ansible.builtin.type_debug == 'list'
       - mihomo_client_custom_rejected_rule_set_payload | ansible.builtin.type_debug == 'list'
@@ -79,8 +82,10 @@
       - mihomo_client_custom_proxied_rule_set_payload | ansible.builtin.type_debug == 'list'
       - mihomo_client_custom_proxied_rule_set_ip_payload | ansible.builtin.type_debug == 'list'
     fail_msg: >-
-      mihomo_client_extra_rule_groups, mihomo_client_custom_internal_nameservers
-      and every mihomo_client_custom_*_payload must be lists
+      mihomo_client_extra_rule_providers and mihomo_client_extra_dns_nameserver_policy
+      must be mappings; mihomo_client_extra_rule_groups, mihomo_client_extra_rules,
+      mihomo_client_custom_internal_nameservers and every mihomo_client_custom_*_payload
+      must be lists
     quiet: true
 
 - name: validate the mihomo_client internal rule set nameservers

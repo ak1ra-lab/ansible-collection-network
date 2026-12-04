@@ -99,6 +99,23 @@
       - 192.168.1.1
     mihomo_client_custom_direct_rule_set_payload:
       - direct.example.com
+    # Exercise template-free rule group, provider, rule, and DNS policy
+    # extensions alongside the shipped profile.
+    mihomo_client_extra_rule_groups:
+      - name: Work
+        policy: direct_proxy
+    mihomo_client_extra_rule_providers:
+      work-domains:
+        type: inline
+        behavior: domain
+        payload:
+          - "+.work.example"
+    mihomo_client_extra_rules:
+      - RULE-SET,work-domains,Work
+      - DST-PORT,2222,SSH
+    mihomo_client_extra_dns_nameserver_policy:
+      "rule-set:work-domains":
+        - 192.168.1.1
     # Exercise the optional controller-local profile mirror; verify.yml
     # asserts the rendered files afterwards.
     mihomo_client_local_artifacts_dir: /tmp/molecule-mihomo-client/artifacts

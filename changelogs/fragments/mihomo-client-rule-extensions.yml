@@ -1,0 +1,3 @@
+---
+minor_changes:
+  - mihomo_client - add ``mihomo_client_extra_rule_providers``, ``mihomo_client_extra_rules``, and ``mihomo_client_extra_dns_nameserver_policy`` (backed by the ``ak1ra_lab.network.mihomo_rule_extensions`` filter) so consumers can extend bundled or native rule providers, routing rules, and ``dns.nameserver-policy`` entries directly from inventory without copying ``config.yaml.j2``.

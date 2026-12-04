@@ -17,6 +17,8 @@ consumer playbooks. Generated reference pages are built from each plugin's
      - Build proxy providers and tier-specific groups for the client.
    * - :doc:`mihomo_proxy_providers_filter`
      - Normalize mihomo proxy-provider mappings and cache paths.
+   * - :doc:`mihomo_rule_extensions_filter`
+     - Normalize and validate extra rule providers, routing rules, and DNS policies for the client.
    * - :doc:`mihomo_selfhost_proxies_filter`
      - Validate static proxy nodes and expand optional chain variants.
    * - :doc:`mihomo_server_client_proxies_filter`

@@ -13,54 +13,31 @@
 } %}
 {% set _subscription = _mihomo_client_subscription_render | default(false) | ansible.builtin.bool %}
 {% set _rule_provider_base_url = mihomo_client_rule_provider_base_url | default('', true) | trim('/') %}
-{% set _rule_providers = [
-  {'name': 'geosite-private', 'behavior': 'domain', 'path': 'geo/geosite/private.mrs'},
-  {'name': 'geosite-cn', 'behavior': 'domain', 'path': 'geo/geosite/cn.mrs'},
-  {'name': 'geosite-gfw', 'behavior': 'domain', 'path': 'geo/geosite/gfw.mrs'},
-  {'name': 'geosite-geolocation-!cn', 'behavior': 'domain', 'path': 'geo/geosite/geolocation-!cn.mrs'},
-  {'name': 'geosite-category-ai-!cn', 'behavior': 'domain', 'path': 'geo/geosite/category-ai-!cn.mrs'},
-  {'name': 'geosite-apple@cn', 'behavior': 'domain', 'path': 'geo/geosite/apple@cn.mrs'},
-  {'name': 'geosite-apple', 'behavior': 'domain', 'path': 'geo/geosite/apple.mrs'},
-  {'name': 'geosite-microsoft@cn', 'behavior': 'domain', 'path': 'geo/geosite/microsoft@cn.mrs'},
-  {'name': 'geosite-microsoft', 'behavior': 'domain', 'path': 'geo/geosite/microsoft.mrs'},
-  {'name': 'geosite-google@cn', 'behavior': 'domain', 'path': 'geo/geosite/google@cn.mrs'},
-  {'name': 'geosite-google', 'behavior': 'domain', 'path': 'geo/geosite/google.mrs'},
-  {'name': 'geosite-github', 'behavior': 'domain', 'path': 'geo/geosite/github.mrs'},
-  {'name': 'geosite-docker', 'behavior': 'domain', 'path': 'geo/geosite/docker.mrs'},
-  {'name': 'geosite-category-dev', 'behavior': 'domain', 'path': 'geo/geosite/category-dev.mrs'},
-  {'name': 'geosite-cloudflare@cn', 'behavior': 'domain', 'path': 'geo/geosite/cloudflare@cn.mrs'},
-  {'name': 'geosite-cloudflare', 'behavior': 'domain', 'path': 'geo/geosite/cloudflare.mrs'},
-  {'name': 'geosite-aws@cn', 'behavior': 'domain', 'path': 'geo/geosite/aws@cn.mrs'},
-  {'name': 'geosite-aws', 'behavior': 'domain', 'path': 'geo/geosite/aws.mrs'},
-  {'name': 'geosite-azure@cn', 'behavior': 'domain', 'path': 'geo/geosite/azure@cn.mrs'},
-  {'name': 'geosite-azure', 'behavior': 'domain', 'path': 'geo/geosite/azure.mrs'},
-  {'name': 'geosite-digitalocean', 'behavior': 'domain', 'path': 'geo/geosite/digitalocean.mrs'},
-  {'name': 'geosite-oracle', 'behavior': 'domain', 'path': 'geo/geosite/oracle.mrs'},
-  {'name': 'geosite-hetzner', 'behavior': 'domain', 'path': 'geo/geosite/hetzner.mrs'},
-  {'name': 'geosite-vultr', 'behavior': 'domain', 'path': 'geo/geosite/vultr.mrs'},
-  {'name': 'geosite-vercel', 'behavior': 'domain', 'path': 'geo/geosite/vercel.mrs'},
-  {'name': 'geosite-steam@cn', 'behavior': 'domain', 'path': 'geo/geosite/steam@cn.mrs'},
-  {'name': 'geosite-steam', 'behavior': 'domain', 'path': 'geo/geosite/steam.mrs'},
-  {'name': 'geosite-category-games@cn', 'behavior': 'domain', 'path': 'geo/geosite/category-games@cn.mrs'},
-  {'name': 'geosite-category-games-!cn', 'behavior': 'domain', 'path': 'geo/geosite/category-games-!cn.mrs'},
-  {'name': 'geosite-telegram', 'behavior': 'domain', 'path': 'geo/geosite/telegram.mrs'},
-  {'name': 'geosite-discord', 'behavior': 'domain', 'path': 'geo/geosite/discord.mrs'},
-  {'name': 'geosite-category-social-media-!cn', 'behavior': 'domain', 'path': 'geo/geosite/category-social-media-!cn.mrs'},
-  {'name': 'geosite-category-entertainment', 'behavior': 'domain', 'path': 'geo/geosite/category-entertainment.mrs'},
-  {'name': 'geosite-bilibili', 'behavior': 'domain', 'path': 'geo/geosite/bilibili.mrs'},
-  {'name': 'geosite-category-entertainment-cn', 'behavior': 'domain', 'path': 'geo/geosite/category-entertainment-cn.mrs'},
-  {'name': 'geosite-paypal', 'behavior': 'domain', 'path': 'geo/geosite/paypal.mrs'},
-  {'name': 'geosite-category-finance', 'behavior': 'domain', 'path': 'geo/geosite/category-finance.mrs'},
-  {'name': 'geosite-category-cryptocurrency', 'behavior': 'domain', 'path': 'geo/geosite/category-cryptocurrency.mrs'},
-  {'name': 'geosite-category-scholar-!cn', 'behavior': 'domain', 'path': 'geo/geosite/category-scholar-!cn.mrs'},
-  {'name': 'geosite-speedtest', 'behavior': 'domain', 'path': 'geo/geosite/speedtest.mrs'},
-  {'name': 'geoip-private', 'behavior': 'ipcidr', 'path': 'geo/geoip/private.mrs'},
-  {'name': 'geoip-cn', 'behavior': 'ipcidr', 'path': 'geo/geoip/cn.mrs'},
-  {'name': 'geoip-telegram', 'behavior': 'ipcidr', 'path': 'geo/geoip/telegram.mrs'},
-  {'name': 'geoip-google', 'behavior': 'ipcidr', 'path': 'geo/geoip/google.mrs'},
-] %}
+{% set _rule_providers = _mihomo_client_builtin_rule_providers %}
+{% set _rule_extensions = _mihomo_client_rule_extensions | default({'rule-providers': {}, 'rules': [], 'nameserver-policy': {}}) %}
 {% set _dns_domestic = ['223.5.5.5', '119.29.29.29'] %}
 {% set _dns_domestic_doh = ['https://doh.pub/dns-query', 'https://dns.alidns.com/dns-query'] %}
+{% set _dns_nameserver_policy = (
+  ({'rule-set:custom-internal-rule-set': mihomo_client_custom_internal_nameservers}
+   if mihomo_client_custom_internal_rule_set_payload | length > 0 and mihomo_client_custom_internal_nameservers | length > 0 else {})
+  | ansible.builtin.combine(
+      {'rule-set:custom-direct-rule-set': _dns_domestic_doh}
+      if mihomo_client_custom_direct_rule_set_payload | length > 0 else {}
+    )
+  | ansible.builtin.combine({
+      'rule-set:geosite-private': _dns_domestic_doh,
+      'rule-set:geosite-apple@cn': _dns_domestic_doh,
+      'rule-set:geosite-microsoft@cn': _dns_domestic_doh,
+      'rule-set:geosite-google@cn': _dns_domestic_doh,
+      'rule-set:geosite-cloudflare@cn': _dns_domestic_doh,
+      'rule-set:geosite-aws@cn': _dns_domestic_doh,
+      'rule-set:geosite-azure@cn': _dns_domestic_doh,
+      'rule-set:geosite-steam@cn': _dns_domestic_doh,
+      'rule-set:geosite-category-games@cn': _dns_domestic_doh,
+      'rule-set:geosite-cn': _dns_domestic_doh,
+    })
+  | ansible.builtin.combine(_rule_extensions['nameserver-policy'])
+) %}
 
 mode: rule
 log-level: warning
@@ -112,23 +89,7 @@ dns:
 
   default-nameserver: {{ _dns_domestic | ansible.builtin.to_json }}
 
-  nameserver-policy:
-{% if mihomo_client_custom_internal_rule_set_payload | length > 0 and mihomo_client_custom_internal_nameservers | length > 0 %}
-    rule-set:custom-internal-rule-set: {{ mihomo_client_custom_internal_nameservers | ansible.builtin.to_json }}
-{% endif %}
-{% if mihomo_client_custom_direct_rule_set_payload | length > 0 %}
-    rule-set:custom-direct-rule-set: {{ _dns_domestic_doh | ansible.builtin.to_json }}
-{% endif %}
-    rule-set:geosite-private: {{ _dns_domestic_doh | ansible.builtin.to_json }}
-    rule-set:geosite-apple@cn: {{ _dns_domestic_doh | ansible.builtin.to_json }}
-    rule-set:geosite-microsoft@cn: {{ _dns_domestic_doh | ansible.builtin.to_json }}
-    rule-set:geosite-google@cn: {{ _dns_domestic_doh | ansible.builtin.to_json }}
-    rule-set:geosite-cloudflare@cn: {{ _dns_domestic_doh | ansible.builtin.to_json }}
-    rule-set:geosite-aws@cn: {{ _dns_domestic_doh | ansible.builtin.to_json }}
-    rule-set:geosite-azure@cn: {{ _dns_domestic_doh | ansible.builtin.to_json }}
-    rule-set:geosite-steam@cn: {{ _dns_domestic_doh | ansible.builtin.to_json }}
-    rule-set:geosite-category-games@cn: {{ _dns_domestic_doh | ansible.builtin.to_json }}
-    rule-set:geosite-cn: {{ _dns_domestic_doh | ansible.builtin.to_json }}
+  {{ {'nameserver-policy': _dns_nameserver_policy} | ak1ra_lab.network.to_pretty_yaml | trim | indent(2) }}
 
   nameserver:
     - "https://1.1.1.1/dns-query#RULES"
@@ -184,6 +145,9 @@ rule-providers:
     path: ./rules/{{ provider.path }}
     interval: 2592000
 {% endfor %}
+{% if _rule_extensions['rule-providers'] | length > 0 %}
+  {{ _rule_extensions['rule-providers'] | ak1ra_lab.network.to_pretty_yaml | trim | indent(2) }}
+{% endif %}
 
 rules:
 {% if mihomo_client_custom_rejected_rule_set_payload | length > 0 %}
@@ -210,6 +174,9 @@ rules:
 {% endif %}
   - RULE-SET,geosite-private,DIRECT
   - RULE-SET,geoip-private,DIRECT,no-resolve
+{% if _rule_extensions['rules'] | length > 0 %}
+  {{ _rule_extensions['rules'] | ak1ra_lab.network.to_pretty_yaml | trim | indent(2) }}
+{% endif %}
   - DST-PORT,22,SSH
   - RULE-SET,geosite-speedtest,Speedtest
   - RULE-SET,geosite-bilibili,DomesticMedia

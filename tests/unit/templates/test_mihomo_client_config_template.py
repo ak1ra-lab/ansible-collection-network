@@ -13,6 +13,7 @@ import jinja2
 import yaml
 from ansible.plugins.filter.core import combine
 from ansible_collections.ak1ra_lab.network.plugins.filter.mihomo_proxy_profile import mihomo_proxy_profile
+from ansible_collections.ak1ra_lab.network.plugins.filter.mihomo_rule_extensions import mihomo_rule_extensions
 from ansible_collections.ak1ra_lab.network.plugins.filter.pretty_yaml import (
     to_pretty_yaml,
 )
@@ -22,6 +23,7 @@ TEMPLATE_DIR = REPO_ROOT / "roles" / "mihomo_client" / "templates" / "etc" / "mi
 ROLE_VARS = yaml.safe_load((REPO_ROOT / "roles/mihomo_client/vars/main.yml").read_text())
 REGIONS = ROLE_VARS["_mihomo_client_regions"]
 RULE_GROUPS = ROLE_VARS["_mihomo_client_rule_groups"]
+BUILTIN_RULE_PROVIDERS = ROLE_VARS["_mihomo_client_builtin_rule_providers"]
 
 
 def _bool(value: Any) -> bool:
@@ -56,11 +58,34 @@ def render_profile(variables: dict[str, Any]) -> dict[str, Any]:
             "ak1ra_lab.network.to_pretty_yaml": to_pretty_yaml,
         }
     )
+    variables["_mihomo_client_builtin_rule_providers"] = BUILTIN_RULE_PROVIDERS
     variables["_mihomo_client_proxy_profile"] = mihomo_proxy_profile(
         variables["mihomo_client_proxy_providers"],
         variables["mihomo_client_extra_tiers"],
         REGIONS,
         rule_groups=RULE_GROUPS + variables["mihomo_client_extra_rule_groups"],
+    )
+    custom_behaviors = {
+        name: behavior
+        for name, behavior, var_name in (
+            ("custom-internal-rule-set", "domain", "mihomo_client_custom_internal_rule_set_payload"),
+            ("custom-rejected-rule-set", "domain", "mihomo_client_custom_rejected_rule_set_payload"),
+            ("custom-rejected-rule-set-ip", "ipcidr", "mihomo_client_custom_rejected_rule_set_ip_payload"),
+            ("custom-direct-rule-set", "domain", "mihomo_client_custom_direct_rule_set_payload"),
+            ("custom-direct-rule-set-ip", "ipcidr", "mihomo_client_custom_direct_rule_set_ip_payload"),
+            ("custom-proxied-rule-set", "domain", "mihomo_client_custom_proxied_rule_set_payload"),
+            ("custom-proxied-rule-set-ip", "ipcidr", "mihomo_client_custom_proxied_rule_set_ip_payload"),
+        )
+        if variables[var_name]
+    }
+    variables["_mihomo_client_rule_extensions"] = mihomo_rule_extensions(
+        variables["mihomo_client_extra_rule_providers"],
+        variables["mihomo_client_extra_rules"],
+        variables["mihomo_client_extra_dns_nameserver_policy"],
+        BUILTIN_RULE_PROVIDERS,
+        custom_behaviors,
+        [group["name"] for group in variables["_mihomo_client_proxy_profile"]["proxy-groups"]],
+        variables["mihomo_client_rule_provider_base_url"],
     )
     rendered = environment.from_string(text).render(**variables)
     return yaml.safe_load(rendered)
@@ -408,3 +433,51 @@ def test_extra_rule_groups_append_after_builtin_catalog(mihomo_client_defaults: 
     assert groups["Work"]["proxies"][:2] == ["DIRECT", "PROXY"]
     assert "🇺🇸 美国节点" in groups["Work"]["proxies"]
     assert groups["AdBlock"]["proxies"] == ["REJECT", "DIRECT"]
+
+
+def test_template_free_rule_providers_rules_and_dns_policy_extensions(mihomo_client_defaults: dict[str, Any]) -> None:
+    profile = render_profile(
+        profile_vars(
+            mihomo_client_defaults,
+            mihomo_client_rule_provider_base_url="https://rules.example/meta",
+            mihomo_client_extra_rule_groups=[
+                {"name": "TikTok", "policy": "proxy"},
+                {"name": "Work", "policy": "direct_proxy"},
+            ],
+            mihomo_client_extra_rule_providers={
+                "geosite-tiktok": {"behavior": "domain", "path": "geo/geosite/tiktok.mrs"},
+                "work-domains": {"type": "inline", "behavior": "domain", "payload": ["+.corp.example"]},
+            },
+            mihomo_client_extra_rules=[
+                "RULE-SET,geosite-tiktok,TikTok",
+                "RULE-SET,work-domains,Work",
+                "DST-PORT,2222,SSH",
+                "IP-CIDR6,2001:db8::/32,Work,no-resolve",
+            ],
+            mihomo_client_extra_dns_nameserver_policy={
+                "rule-set:work-domains": ["10.0.0.53"],
+                "rule-set:geosite-private": ["192.168.1.1", "100.100.100.100"],
+                "*.corp.local": ["192.168.1.1"],
+            },
+        )
+    )
+    providers = profile["rule-providers"]
+    assert providers["geosite-tiktok"]["type"] == "http"
+    assert providers["geosite-tiktok"]["url"] == "https://rules.example/meta/geo/geosite/tiktok.mrs"
+    assert providers["work-domains"] == {
+        "type": "inline",
+        "behavior": "domain",
+        "format": "yaml",
+        "payload": ["+.corp.example"],
+    }
+
+    rules = profile["rules"]
+    assert rules.index("RULE-SET,geoip-private,DIRECT,no-resolve") < rules.index("RULE-SET,geosite-tiktok,TikTok")
+    assert rules.index("RULE-SET,geosite-tiktok,TikTok") < rules.index("DST-PORT,22,SSH")
+    assert rules.index("DST-PORT,2222,SSH") < rules.index("RULE-SET,geosite-cn,DIRECT")
+    assert "IP-CIDR6,2001:db8::/32,Work,no-resolve" in rules
+
+    policy = profile["dns"]["nameserver-policy"]
+    assert policy["rule-set:geosite-private"] == ["192.168.1.1", "100.100.100.100"]
+    assert policy["rule-set:work-domains"] == ["10.0.0.53"]
+    assert policy["*.corp.local"] == ["192.168.1.1"]

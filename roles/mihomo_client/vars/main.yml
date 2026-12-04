@@ -79,6 +79,142 @@ _mihomo_client_rule_groups:
   - name: SSH
     policy: direct_proxy
 
+# Built-in MetaCubeX .mrs rule providers rendered by config.yaml.j2 and
+# validated alongside mihomo_client_extra_rule_providers / extra_rules.
+_mihomo_client_builtin_rule_providers:
+  - name: geosite-private
+    behavior: domain
+    path: geo/geosite/private.mrs
+  - name: geosite-cn
+    behavior: domain
+    path: geo/geosite/cn.mrs
+  - name: geosite-gfw
+    behavior: domain
+    path: geo/geosite/gfw.mrs
+  - name: geosite-geolocation-!cn
+    behavior: domain
+    path: geo/geosite/geolocation-!cn.mrs
+  - name: geosite-category-ai-!cn
+    behavior: domain
+    path: geo/geosite/category-ai-!cn.mrs
+  - name: geosite-apple@cn
+    behavior: domain
+    path: geo/geosite/apple@cn.mrs
+  - name: geosite-apple
+    behavior: domain
+    path: geo/geosite/apple.mrs
+  - name: geosite-microsoft@cn
+    behavior: domain
+    path: geo/geosite/microsoft@cn.mrs
+  - name: geosite-microsoft
+    behavior: domain
+    path: geo/geosite/microsoft.mrs
+  - name: geosite-google@cn
+    behavior: domain
+    path: geo/geosite/google@cn.mrs
+  - name: geosite-google
+    behavior: domain
+    path: geo/geosite/google.mrs
+  - name: geosite-github
+    behavior: domain
+    path: geo/geosite/github.mrs
+  - name: geosite-docker
+    behavior: domain
+    path: geo/geosite/docker.mrs
+  - name: geosite-category-dev
+    behavior: domain
+    path: geo/geosite/category-dev.mrs
+  - name: geosite-cloudflare@cn
+    behavior: domain
+    path: geo/geosite/cloudflare@cn.mrs
+  - name: geosite-cloudflare
+    behavior: domain
+    path: geo/geosite/cloudflare.mrs
+  - name: geosite-aws@cn
+    behavior: domain
+    path: geo/geosite/aws@cn.mrs
+  - name: geosite-aws
+    behavior: domain
+    path: geo/geosite/aws.mrs
+  - name: geosite-azure@cn
+    behavior: domain
+    path: geo/geosite/azure@cn.mrs
+  - name: geosite-azure
+    behavior: domain
+    path: geo/geosite/azure.mrs
+  - name: geosite-digitalocean
+    behavior: domain
+    path: geo/geosite/digitalocean.mrs
+  - name: geosite-oracle
+    behavior: domain
+    path: geo/geosite/oracle.mrs
+  - name: geosite-hetzner
+    behavior: domain
+    path: geo/geosite/hetzner.mrs
+  - name: geosite-vultr
+    behavior: domain
+    path: geo/geosite/vultr.mrs
+  - name: geosite-vercel
+    behavior: domain
+    path: geo/geosite/vercel.mrs
+  - name: geosite-steam@cn
+    behavior: domain
+    path: geo/geosite/steam@cn.mrs
+  - name: geosite-steam
+    behavior: domain
+    path: geo/geosite/steam.mrs
+  - name: geosite-category-games@cn
+    behavior: domain
+    path: geo/geosite/category-games@cn.mrs
+  - name: geosite-category-games-!cn
+    behavior: domain
+    path: geo/geosite/category-games-!cn.mrs
+  - name: geosite-telegram
+    behavior: domain
+    path: geo/geosite/telegram.mrs
+  - name: geosite-discord
+    behavior: domain
+    path: geo/geosite/discord.mrs
+  - name: geosite-category-social-media-!cn
+    behavior: domain
+    path: geo/geosite/category-social-media-!cn.mrs
+  - name: geosite-category-entertainment
+    behavior: domain
+    path: geo/geosite/category-entertainment.mrs
+  - name: geosite-bilibili
+    behavior: domain
+    path: geo/geosite/bilibili.mrs
+  - name: geosite-category-entertainment-cn
+    behavior: domain
+    path: geo/geosite/category-entertainment-cn.mrs
+  - name: geosite-paypal
+    behavior: domain
+    path: geo/geosite/paypal.mrs
+  - name: geosite-category-finance
+    behavior: domain
+    path: geo/geosite/category-finance.mrs
+  - name: geosite-category-cryptocurrency
+    behavior: domain
+    path: geo/geosite/category-cryptocurrency.mrs
+  - name: geosite-category-scholar-!cn
+    behavior: domain
+    path: geo/geosite/category-scholar-!cn.mrs
+  - name: geosite-speedtest
+    behavior: domain
+    path: geo/geosite/speedtest.mrs
+  - name: geoip-private
+    behavior: ipcidr
+    path: geo/geoip/private.mrs
+  - name: geoip-cn
+    behavior: ipcidr
+    path: geo/geoip/cn.mrs
+  - name: geoip-telegram
+    behavior: ipcidr
+    path: geo/geoip/telegram.mrs
+  - name: geoip-google
+    behavior: ipcidr
+    path: geo/geoip/google.mrs
+
 # Loop input for tasks/data_files.yml: the release data file(s) the profile
 # depends on.  `src` (an explicit controller-local path or URL) takes
 # precedence over the GitHub release download and `src_is_url` picks the

@@ -165,12 +165,12 @@ LAN SSH stays direct while internet SSH sessions follow the `SSH` group
 (defaulting to `DIRECT` and switching with the dashboard selector). The rule
 covers only the standard port: mihomo sniffs HTTP, TLS and QUIC only, so it
 cannot recognize SSH on another port (sing-box has an SSH sniffer; mihomo does
-not). Add explicit destination rules in a copied template for non-standard
-endpoints, for example:
+not). Add explicit destination rules via `mihomo_client_extra_rules` (no
+template copy required) for non-standard endpoints, for example:
 
 ```yaml
-rules:
-  - DST-PORT,22/2222,SSH
+mihomo_client_extra_rules:
+  - DST-PORT,2222,SSH
   - IP-CIDR,203.0.113.10/32,SSH,no-resolve
 ```
 
@@ -204,10 +204,51 @@ rule-set `behavior` is the payload type, not a hint: `dns.nameserver-policy`
 rejects an `ipcidr` rule-set at config load ("rule provider type error,
 expect domain") and accepts a `classical` set only with a warning that just
 its domain rules are matched, so the internal/direct domain sets stay
-`domain` behavior.  Custom rules take precedence over the remaining geo rules after the AI policy; the internal set routes its domains `DIRECT` and resolves
-them through the internal nameservers, while the direct set resolves through
-the domestic DoH pair, mirroring its route.  Arbitrary rule syntax
-(`PROCESS-NAME`, ...) belongs in a copied template's `rules:` block.
+`domain` behavior.  Custom rules take precedence over the remaining geo rules after the AI policy;
+the internal set routes its domains `DIRECT` and resolves them through the
+internal nameservers, while the direct set resolves through the domestic DoH
+pair, mirroring its route.
+
+### Extending rule groups, providers, rules, and DNS policies
+
+To add extra routing policies without copying `config.yaml.j2`, combine
+`mihomo_client_extra_rule_groups`, `mihomo_client_extra_rule_providers`,
+`mihomo_client_extra_rules`, and `mihomo_client_extra_dns_nameserver_policy`:
+
+```yaml
+mihomo_client_extra_rule_groups:
+  - name: TikTok
+    policy: proxy
+  - name: Work
+    policy: direct_proxy
+
+mihomo_client_extra_rule_providers:
+  # Omitting `type` (or setting `type: bundle`) follows BundleMRS.7z or
+  # `mihomo_client_rule_provider_base_url` automatically.
+  geosite-tiktok:
+    behavior: domain
+    path: geo/geosite/tiktok.mrs
+  # Native `http`, `file`, and `inline` Mihomo providers also pass through.
+  work-domains:
+    type: inline
+    behavior: domain
+    payload:
+      - "+.corp.example"
+
+mihomo_client_extra_rules:
+  - RULE-SET,geosite-tiktok,TikTok
+  - RULE-SET,work-domains,Work
+  - DST-PORT,2222,SSH
+
+mihomo_client_extra_dns_nameserver_policy:
+  "rule-set:work-domains": ["10.0.0.53"]
+  "rule-set:geosite-private": ["192.168.1.1", "100.100.100.100"]
+```
+
+Extra rules are inserted after `geosite-private` / `geoip-private` (below the
+strict `AI` rule and custom inline rule sets) and before `DST-PORT,22,SSH` and
+`geosite-cn`. Referenced `RULE-SET` providers, target groups, and `rule-set:`
+DNS policy domain behaviors are validated on the controller before deploying.
 
 ### Providers and tiers
 
@@ -305,8 +346,9 @@ to the domestic DoH pair:
 - `geosite-private` - router portals (`tplogin.cn`, ...), special-use
   domains (`.lan`, `.home.arpa`, ...), private PTR zones and local-service
   names (`.ts.net`, ...).  Public DoH neither resolves nor should see
-  those, so point the entry at the internal resolver where one exists by
-  editing the template (e.g. `["192.168.1.1", "100.100.100.100"]`);
+  those, so override `rule-set:geosite-private` via
+  `mihomo_client_extra_dns_nameserver_policy` where an internal resolver
+  exists (e.g. `["192.168.1.1", "100.100.100.100"]`);
 - `geosite-apple@cn`, `geosite-microsoft@cn`, `geosite-google@cn`,
   `geosite-cloudflare@cn`, `geosite-aws@cn`, `geosite-azure@cn`,
   `geosite-steam@cn`, and `geosite-category-games@cn` - China-accessible CDN,
@@ -353,9 +395,11 @@ run.
 
 ## Customizing the profile
 
-Use inventory providers and tiers to configure the group layout. To change
-the static DNS or routing policy, copy `templates/etc/mihomo/config.yaml.j2`
-and point `mihomo_client_config_template` at the copy.
+Use inventory providers, tiers, and the `mihomo_client_extra_rule_*` /
+`mihomo_client_extra_dns_nameserver_policy` variables to extend groups, rule
+providers, routing rules, and DNS policies. Only copy
+`templates/etc/mihomo/config.yaml.j2` (via `mihomo_client_config_template`)
+when changing lower-level TUN, sniffer, or core DNS architecture.
 
 ## Example playbook
 
