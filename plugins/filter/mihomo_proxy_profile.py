@@ -87,6 +87,15 @@ def _static_nodes(provider: dict, artifacts: dict) -> list[dict]:
     return nodes
 
 
+def _inline_region_name(name: str, override: dict) -> str:
+    """Resolve simple native renames when matching regions on the controller."""
+    if override.get("proxy-name") or override.get("override-expr"):
+        raise AnsibleFilterError(
+            "inline proxy-name and override-expr require explicit tier regions and explicit dialer targets"
+        )
+    return f"{override.get('additional-prefix', '')}{name}{override.get('additional-suffix', '')}"
+
+
 def _inline_payload(provider: dict, artifacts: dict, dialers: dict, regions: dict, override: dict) -> list[dict]:
     nodes = _static_nodes(provider, artifacts)
     variants = provider.pop("chain_variants", {})
@@ -107,6 +116,8 @@ def _inline_payload(provider: dict, artifacts: dict, dialers: dict, regions: dic
         if not isinstance(name, str) or not name.strip() or not isinstance(kind, str) or not kind:
             raise AnsibleFilterError("each inline node requires a name and type")
         clone = kind in protocols and kind not in ("http", "socks5")
+        if "dialer-proxy" in override and "dialer-proxy" in node and node["dialer-proxy"] != override["dialer-proxy"]:
+            raise AnsibleFilterError(f"provider-wide dialer-proxy conflicts with the dialer for {name}")
         explicit = node.get("dialer-proxy", override.get("dialer-proxy"))
         if explicit is not None:
             if not isinstance(explicit, str) or not explicit or explicit == "DIRECT":
@@ -117,7 +128,11 @@ def _inline_payload(provider: dict, artifacts: dict, dialers: dict, regions: dic
         if not needs_dialer:
             result.append(node)
             continue
-        matches = [dialers[key] for key in dialers if re.search(regions[key]["regex"], name)]
+        chained_name = name + suffix if clone else name
+        matches = []
+        if dialers:
+            effective_name = _inline_region_name(chained_name, override)
+            matches = [dialers[key] for key in dialers if re.search(regions[key]["regex"], effective_name)]
         if len(matches) > 1:
             raise AnsibleFilterError(f"ambiguous dialer region for {name}")
         target = matches[0] if matches else variants.get("default_dialer")
@@ -128,7 +143,7 @@ def _inline_payload(provider: dict, artifacts: dict, dialers: dict, regions: dic
             chained["udp"] = udp
         if clone:
             result.append(node)
-            chained["name"] = name + suffix
+            chained["name"] = chained_name
         result.append(chained)
     _strings([node["name"] for node in result], "inline node names")
     return result
@@ -148,6 +163,14 @@ def _providers(raw: dict, regions: dict, artifacts: dict) -> tuple[dict, dict]:
         if not isinstance(override, dict) or not isinstance(provider.get("health-check", {}), dict):
             raise AnsibleFilterError(f"override and health-check must be mappings for {name}")
         override = dict(override)
+        # Mihomo accepts both spellings. Use one effective provider-wide
+        # dialer for payload expansion, conflict checks and cycle detection.
+        if "dialer-proxy" in provider:
+            dialer = provider.pop("dialer-proxy")
+            if "dialer-proxy" in override and override["dialer-proxy"] != dialer:
+                raise AnsibleFilterError(f"conflicting provider-wide dialer-proxy settings for {name}")
+            override["dialer-proxy"] = dialer
+            provider["override"] = override
         if dialers and ("dialer-proxy" in override or "override-expr" in override):
             raise AnsibleFilterError(f"conflicting provider overrides and dialer_by_region for {name}")
         dependencies = set(dialers.values())
@@ -211,13 +234,12 @@ def _tiers(providers: dict, extra: list, regions: dict) -> list[tuple]:
         else:
             if any(providers[src]["type"] != "inline" for src in sources):
                 raise AnsibleFilterError(f"tier {name} requires explicit regions for external sources")
-            keys = [
-                key
-                for key, region in regions.items()
-                if any(
-                    re.search(region["regex"], node["name"]) for src in sources for node in providers[src]["payload"]
-                )
+            names = [
+                _inline_region_name(node["name"], providers[src].get("override", {}))
+                for src in sources
+                for node in providers[src]["payload"]
             ]
+            keys = [key for key, region in regions.items() if any(re.search(region["regex"], node) for node in names)]
         if not keys and not catch_all:
             raise AnsibleFilterError(f"tier {name} has no regions; set regions or catch_all: true")
         result.append((label, sources, keys, types, catch_all))
@@ -237,6 +259,8 @@ def mihomo_proxy_profile(raw: dict, tiers: list, regions: dict, artifacts: dict 
     if artifacts is not None and not isinstance(artifacts, dict):
         raise AnsibleFilterError("artifacts must be a mapping")
     _strings(list(raw), "provider names")
+    if "default" in raw:
+        raise AnsibleFilterError("provider name 'default' is reserved by Mihomo")
     _strings(list(regions), "region IDs")
     for key, region in regions.items():
         if not isinstance(region, dict) or not all(

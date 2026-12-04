@@ -116,7 +116,7 @@ def test_generated_group_and_provider_names_cannot_shadow_reserved_groups() -> N
     for label in ("PROXY", "DIRECT", "REJECT"):
         with pytest.raises(AnsibleFilterError, match="reserved"):
             mihomo_proxy_profile({"airport": AIRPORT}, [], {"us": {"label": label, "regex": "US"}})
-    for name in ("AI", "DIRECT", "REJECT"):
+    for name in ("AI", "DIRECT", "REJECT", "default"):
         with pytest.raises(AnsibleFilterError, match="reserved"):
             mihomo_proxy_profile({name: AIRPORT}, [], REGIONS)
 
@@ -142,10 +142,56 @@ def test_invalid_tiers(tiers: list, error: str) -> None:
         mihomo_proxy_profile({"p": AIRPORT}, tiers, REGIONS)
 
 
+@pytest.mark.parametrize("use_override", [False, True])
 @pytest.mark.parametrize(("target", "message"), [("AI", "unsafe"), ("US - AUTO", "recursive")])
-def test_unsafe_dialers(target: str, message: str) -> None:
+def test_unsafe_dialers(target: str, message: str, use_override: bool) -> None:
+    dialer = {"dialer-proxy": target}
+    options = {"override": dialer} if use_override else dialer
     with pytest.raises(AnsibleFilterError, match=message):
-        mihomo_proxy_profile({"p": {**AIRPORT, "override": {"dialer-proxy": target}}}, [], REGIONS)
+        mihomo_proxy_profile({"p": {**AIRPORT, **options}}, [], REGIONS)
+
+
+def test_provider_wide_dialer_for_inline_landings() -> None:
+    homes = {"type": "inline", "dialer-proxy": "US", "payload": [{"name": "US-home", "type": "socks5"}]}
+    sources = {"airport": AIRPORT, "homes": homes}
+    profile = mihomo_proxy_profile(sources, [{"name": "homes"}], REGIONS)
+    assert profile["proxy-providers"]["homes"]["override"]["dialer-proxy"] == "US"
+    assert "dialer-proxy" not in profile["proxy-providers"]["homes"]
+
+    for conflict in (
+        {"override": {"dialer-proxy": "JP"}},
+        {"dialer_by_region": {"us": "US"}},
+        {"chain_variants": {"protocols": ["ss"]}},
+        {"payload": [{"name": "US-home", "type": "socks5", "dialer-proxy": "JP"}]},
+    ):
+        with pytest.raises(AnsibleFilterError, match="conflict|override"):
+            mihomo_proxy_profile({**sources, "homes": {**homes, **conflict}}, [{"name": "homes"}], REGIONS)
+
+
+@pytest.mark.parametrize("rename", [{"additional-prefix": "JP-"}, {"additional-suffix": "-JP"}])
+def test_inline_regions_and_dialers_use_display_names(rename: dict) -> None:
+    homes = {
+        "type": "inline",
+        "payload": [{"name": "edge", "type": "socks5"}],
+        "override": rename,
+        "dialer_by_region": {"jp": "JP"},
+    }
+    profile = mihomo_proxy_profile({"airport": AIRPORT, "homes": homes}, [{"name": "homes"}], REGIONS)
+    assert profile["proxy-providers"]["homes"]["payload"][0]["dialer-proxy"] == "JP"
+    assert "JP - homes" in [group["name"] for group in profile["proxy-groups"]]
+
+
+def test_native_name_replacement_allows_explicit_regions_and_dialers() -> None:
+    homes = {
+        "type": "inline",
+        "payload": [{"name": "US-edge", "type": "socks5", "dialer-proxy": "JP"}],
+        "override": {"proxy-name": [{"pattern": "^US-", "target": "JP-"}]},
+    }
+    sources = {"airport": AIRPORT, "homes": homes}
+    with pytest.raises(AnsibleFilterError, match="explicit tier regions"):
+        mihomo_proxy_profile(sources, [{"name": "homes"}], REGIONS)
+    profile = mihomo_proxy_profile(sources, [{"name": "homes", "regions": ["jp"]}], REGIONS)
+    assert "JP - homes" in [group["name"] for group in profile["proxy-groups"]]
 
 
 @pytest.mark.parametrize("name", ["unknown", "US-JP"])
