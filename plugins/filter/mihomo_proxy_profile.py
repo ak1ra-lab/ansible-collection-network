@@ -27,7 +27,7 @@ options:
     type: dict
     required: true
   tiers:
-    description: Ordered extra tiers with a name, label and optional providers, regions and types.
+    description: Ordered extra tiers with a name, label and optional providers, regions, types and catch_all.
     type: list
     elements: dict
     required: true
@@ -189,13 +189,16 @@ def _tiers(providers: dict, extra: list, regions: dict) -> list[tuple]:
     result = []
     ids = []
     for tier in extra:
-        if not isinstance(tier, dict) or set(tier) - {"name", "label", "providers", "regions", "types"}:
+        if not isinstance(tier, dict) or set(tier) - {"name", "label", "providers", "regions", "types", "catch_all"}:
             raise AnsibleFilterError("invalid extra tier options")
         name = tier.get("name")
         ids.append(name)
         sources = _strings(tier.get("providers", [name]), "tier providers")
         label = tier.get("label", name)
         types = _strings(tier.get("types", GROUP_TYPES), "tier types")
+        catch_all = tier.get("catch_all", False)
+        if not isinstance(catch_all, bool):
+            raise AnsibleFilterError(f"tier {name} catch_all must be boolean")
         if not isinstance(label, str) or not label.strip() or not types or set(types) - set(GROUP_TYPES):
             raise AnsibleFilterError(f"invalid label or types for tier {name}")
         if not sources or set(sources) - providers.keys() or claimed.intersection(sources):
@@ -215,11 +218,13 @@ def _tiers(providers: dict, extra: list, regions: dict) -> list[tuple]:
                     re.search(region["regex"], node["name"]) for src in sources for node in providers[src]["payload"]
                 )
             ]
-        result.append((label, sources, keys, types))
+        if not keys and not catch_all:
+            raise AnsibleFilterError(f"tier {name} has no regions; set regions or catch_all: true")
+        result.append((label, sources, keys, types, catch_all))
     _strings(ids, "tier names")
     base = [name for name in providers if name not in claimed]
     if base:
-        result.insert(0, ("", base, list(regions), GROUP_TYPES))
+        result.insert(0, ("", base, list(regions), GROUP_TYPES, True))
     return result
 
 
@@ -249,11 +254,12 @@ def mihomo_proxy_profile(raw: dict, tiers: list, regions: dict, artifacts: dict 
     leaves: list[dict[str, Any]] = []
     sources_by_group: dict[str, list[str]] = {}
     default = ""
-    for label, sources, keys, types in _tiers(providers, tiers, regions):
+    for label, sources, keys, types, catch_all in _tiers(providers, tiers, regions):
+        tier_leaves: list[dict[str, Any]] = []
         for kind in ("url-test", "select"):
             if kind not in types:
                 continue
-            for key in [*keys, None]:
+            for key in [*keys, *([None] if catch_all else [])]:
                 parts = [regions[key]["label"] if key else CATCH_ALL]
                 if label:
                     parts.append(label)
@@ -275,8 +281,16 @@ def mihomo_proxy_profile(raw: dict, tiers: list, regions: dict, artifacts: dict 
                 if kind == "url-test":
                     group.update(AUTO)
                 leaves.append(group)
+                tier_leaves.append(group)
                 if not key and not default and (kind == "select" or "select" not in types):
                     default = name
+        if not default and tier_leaves:
+            # Extra tiers skip their catch-all by default; start on the first
+            # manual region group in the first tier, or its first AUTO group
+            # when the tier only generates url-test groups.
+            default = next(
+                (group["name"] for group in tier_leaves if group["type"] == "select"), tier_leaves[0]["name"]
+            )
     conflicts = set(sources_by_group) & (set(providers) | set(RESERVED_NAMES))
     if conflicts:
         raise AnsibleFilterError(f"generated group names {sorted(conflicts)} are reserved provider or group names")
@@ -306,7 +320,7 @@ def mihomo_proxy_profile(raw: dict, tiers: list, regions: dict, artifacts: dict 
         for name, choices in members.items()
     ]
     for group in groups:
-        if group["name"] in ("PROXY", "AI"):
+        if default and group["name"] in ("PROXY", "AI"):
             group["default-selected"] = default
     return {"proxy-providers": providers, "proxy-groups": [*groups, *leaves]}
 

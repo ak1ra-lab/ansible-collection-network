@@ -42,6 +42,8 @@ def test_provider_ownership_and_static_chains() -> None:
     assert groups["US - 住宅"]["use"] == ["homes"]
     assert "JP - 住宅" not in groups
     assert "US - 住宅 - AUTO" not in groups
+    assert "🚀 所有节点 - 自建" not in groups
+    assert "🚀 所有节点 - 住宅" not in groups
     for name in groups["AI"]["proxies"]:
         if name != "REJECT":
             assert "use" in groups[name]
@@ -50,11 +52,40 @@ def test_provider_ownership_and_static_chains() -> None:
     assert all(g["empty-fallback"] == "REJECT" for g in groups.values())
 
 
-def test_only_extra_tier_is_default() -> None:
+def test_only_extra_tier_defaults_to_first_region_group() -> None:
     profile = mihomo_proxy_profile(
-        {"homes": AIRPORT}, [{"name": "homes", "regions": [], "types": ["url-test"]}], REGIONS
+        {"homes": AIRPORT}, [{"name": "homes", "regions": ["us"], "types": ["select"]}], REGIONS
     )
+    assert profile["proxy-groups"][0]["default-selected"] == "US - homes"
+    assert "🚀 所有节点 - homes" not in {group["name"] for group in profile["proxy-groups"]}
+
+
+def test_default_stays_in_the_first_extra_tier() -> None:
+    profile = mihomo_proxy_profile(
+        {"first": AIRPORT, "second": AIRPORT},
+        [
+            {"name": "first", "regions": ["us"], "types": ["url-test"]},
+            {"name": "second", "regions": ["jp"], "types": ["select"]},
+        ],
+        REGIONS,
+    )
+    assert profile["proxy-groups"][0]["default-selected"] == "US - first - AUTO"
+
+
+def test_extra_tier_catch_all_is_opt_in() -> None:
+    profile = mihomo_proxy_profile(
+        {"homes": AIRPORT},
+        [{"name": "homes", "regions": [], "types": ["url-test"], "catch_all": True}],
+        REGIONS,
+    )
+    groups = {group["name"]: group for group in profile["proxy-groups"]}
+    assert groups["🚀 所有节点 - homes - AUTO"]["use"] == ["homes"]
     assert profile["proxy-groups"][0]["default-selected"] == "🚀 所有节点 - homes - AUTO"
+
+
+def test_extra_tier_without_regions_or_catch_all_fails() -> None:
+    with pytest.raises(AnsibleFilterError, match="no regions"):
+        mihomo_proxy_profile({"homes": AIRPORT}, [{"name": "homes", "regions": []}], REGIONS)
 
 
 def test_http_provider_regional_dialers_emit_override_expressions() -> None:
@@ -100,8 +131,9 @@ def test_regions_must_be_a_mapping() -> None:
     ("tiers", "error"),
     [
         ([{"name": "p"}], "explicit regions"),
-        ([{"name": "a", "providers": ["p"], "regions": []}, {"name": "b", "providers": ["p"]}], "exclusively"),
+        ([{"name": "a", "providers": ["p"], "regions": ["us"]}, {"name": "b", "providers": ["p"]}], "exclusively"),
         ([{"name": "p", "regions": ["xx"]}], "unknown region"),
+        ([{"name": "p", "regions": ["us"], "catch_all": "yes"}], "catch_all"),
         ([{"name": "p", "types": ["relay"]}], "types"),
     ],
 )
