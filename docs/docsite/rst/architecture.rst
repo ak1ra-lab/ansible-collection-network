@@ -51,12 +51,10 @@ artifacts:
   an earlier release remains a fallback; the ``.yml`` file wins when both
   exist.
 - ``config/client_outbounds/<host>.proxies.yml`` - clash-format client nodes
-  ready for the client's ``providers/selfhost.yaml`` through
-  ``mihomo_client_selfhost_files``.
+  consumed by inline proxy providers through ``payload_files``.
 
-``mihomo_client`` consumes those nodes, or inline nodes and airport
-subscriptions, and renders the TUN profile. The profile templates are
-hand-maintained; only a small set of values is rendered into them.
+``mihomo_client`` combines those nodes with subscriptions and uses provider
+tiers to generate regional groups for the host and GUI subscription profiles.
 
 Bridges and namespaces
 ----------------------

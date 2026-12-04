@@ -82,13 +82,31 @@ The ``systemd_bridge`` and ``systemd_netns`` roles require
 additionally need the separate ``systemd-networkd`` package and the
 ``iproute`` package name.
 
+Upgrading from 0.5.0
+--------------------
+
+The next release replaces the selfhost-specific client variables with named
+proxy providers and ordered extra tiers. Move
+``mihomo_client_selfhost_proxies`` to an inline provider's ``payload``,
+``mihomo_client_selfhost_files`` to its ``payload_files``, and the old tier
+switch to ``mihomo_client_extra_tiers``. The regional chain variables become
+the provider's ``dialer_by_region`` and ``chain_variants`` settings. Extra
+tiers no longer create their ``所有节点`` catch-all group by default; set
+``catch_all: true`` on a tier that needs it. The role no longer ships
+``config.selfhost.yaml.j2``. See the
+:doc:`mihomo_client role guide <mihomo_client_role>` migration section for the
+variable-by-variable mapping and the AI/SSH routing changes.
+
 Upgrading from 0.4.0
 --------------------
 
 Update any ``mihomo_client_selfhost_files`` entries that reference generated
 ``<host>.proxies.yaml`` files to use ``<host>.proxies.yml`` after redeploying the
-server role. Review the :doc:`changelog` for the new HTTP/SOCKS5 chaining
-defaults and Hysteria2 obfuscation settings before upgrading.
+server role. If upgrading directly from 0.4.0 to the release that introduces
+provider tiers, also apply the 0.5.0 migration above and move those entries to
+an inline provider's ``payload_files``. Review the :doc:`changelog` for the new
+HTTP/SOCKS5 chaining defaults and Hysteria2 obfuscation settings before
+upgrading.
 
 Next steps
 ----------

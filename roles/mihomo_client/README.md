@@ -15,20 +15,16 @@ transparent-proxy client, based on the hand-written
   traffic, so a LAN client only needs this host as its gateway/DNS - no
   external nftables marking, policy-routing service or
   `ak1ra_lab.network.tproxy` dependency;
-- the profiles are hand-maintained templates (static mihomo YAML plus a
-  handful of rendered values): top-level selectors (`PROXY` / `FINAL` /
-  application / `SSH`) over per-region selector / url-test tiers (plus the
-  optional self-hosted tier for chain-proxy deployments), an explicit
-  `default-selected` on `PROXY` and `DIRECT` escape hatches in the top-level
-  members;
+- provider tiers generate regional selectors and latency-test groups for the host and subscription profiles;
 - DNS stays `redir-host` (real answers) with a static rule-set split:
   `nameserver-policy` sends the direct-routed domain sets to domestic DoH,
   the custom internal set to its own resolvers, and everything else leaves
   through the foreign DoH `#RULES` pair - no `fallback`/`fallback-filter`,
   no GeoIP/GeoSite data file;
-- profile and provider changes restart the service.  mihomo's provider hot
-  reload is not reliable for every change (REALITY/JLS target updates can
-  leave stale nodes in memory), so the role does not depend on it.
+- profile changes, including inline provider payload edits, restart the
+  service.  mihomo's provider hot reload is not reliable for every change
+  (REALITY/JLS target updates can leave stale nodes in memory), so the role
+  does not depend on it.
 
 The role owns the service identity (`mihomo` user/group), the profile, the
 systemd unit and the service.  It does **not** install the binary: the
@@ -67,7 +63,6 @@ group_vars).
 | --- | --- |
 | `/usr/local/bin/mihomo` | mihomo binary, deployed by `mihomo_install` (consumer playbook) |
 | `/etc/mihomo/config.yaml` | the rendered profile (`mihomo_client_config_template`) |
-| `/etc/mihomo/providers/selfhost.yaml` | self-hosted nodes (inline + `mihomo_server` artifacts, direct and optional `<name>-chain` variants), mode 0640 |
 | `/etc/mihomo/providers/` | airport subscription caches (role-created directory, contents user-managed) |
 | `/etc/mihomo/BundleMRS.7z` | rule-set bundle, deployed only in bundle mode (release download or explicit `*_src` file/URL) |
 | `/etc/systemd/system/mihomo.service` | service unit (`ExecStartPre` config test, capabilities for TUN + :53) |
@@ -88,7 +83,7 @@ written when the role generates the secret.
 `tasks/present.yml` ensures the service identity, asserts the binary
 deployed by `mihomo_install`, fetches the data file in bundle mode, generates
 the Clash API secret (persisted to host_vars only when generated) when it was
-not provided, renders the profile and the selfhost provider, optionally
+not provided, renders the provider and group configuration, optionally
 renders the GUI subscription profile on the controller, frees the resolver
 port (`systemd-resolved`) and takes over `/etc/resolv.conf` before the service
 starts, persists the `tun` module, applies (or removes) the gateway sysctl
@@ -97,56 +92,29 @@ enabling and starting the service.  The service unit runs the same config
 test as `ExecStartPre`, and `Restart=on-failure` recovers from a crashed
 engine.
 
-## Profile templates
+## Proxy groups
 
-`mihomo_client_config_template` is rendered to `/etc/mihomo/config.yaml`.
-Two hand-maintained templates ship:
+Every provider belongs to one tier. Unassigned providers form the base tier.
+The base tier always creates a catch-all and region groups. Extra tiers create
+region groups and skip their `🚀 所有节点 - <label>` catch-all unless
+`catch_all: true` is set. A US manual group in the residential tier might be
+named `🇺🇸 美国节点 - 住宅`; its latency-tested counterpart is
+`🇺🇸 美国节点 - 住宅 - AUTO`. The initial selection is the base catch-all, or
+the first extra tier catch-all when one is enabled; otherwise it falls back to
+the first extra-tier manual region group, or the first generated group for an
+AUTO-only tier. Manual selection takes precedence over AUTO when both exist.
 
-- `templates/etc/mihomo/config.yaml.j2` - the default plain profile
-  (`mihomo_client_selfhost_tier: false`).  Two tiers per region; self-hosted
-  nodes are matched by the same region filters and merged into the normal
-  selector / url-test groups, so there is no separate `*-自建` tier.
-- `templates/etc/mihomo/config.selfhost.yaml.j2` - the selfhost-tier profile
-  (`mihomo_client_selfhost_tier: true`).  Three tiers per region; the
-  self-hosted nodes stay in their own tier, which is what chain-proxy
-  deployments need when a direct and a chained variant of the same node must
-  coexist.  The self-hosted tier only covers US/SG/JP; self-hosted nodes in
-  any other region remain in `🚀 所有节点 - 自建`.
+All generated groups use `empty-fallback: REJECT`. Use Mihomo v1.19.27+
+for this setting on the host and in GUI clients. AI lists generated proxy
+groups and explicit REJECT. A manual switch of PROXY to DIRECT cannot affect
+AI. Provider leaf groups exclude direct and routing-control adapters. Use
+trusted providers. Explicit rejects run first, followed by the AI domain set before any
+DIRECT-capable rule. This covers recognized AI domains while Mihomo manages
+routing. A host-wide policy after the service stops requires a firewall.
 
-Both files are hand-maintained: the group topology, rule providers, rules and
-DNS split are plain mihomo YAML in those files, and only the necessary values
-are rendered into them - the mixed port, the API secret, the optional
-dashboard URL, the provider mapping and the custom rule-set payloads.
-Anything else (a different listen port, extra regions, different DNS
-servers, ...) is a template edit: copy the file, adjust it and point the
-variable at the copy.
-
-The plain topology (19 groups) uses five regions (SG/HK/TW/JP/US) plus the
-`🚀 所有节点` catch-all: `<region>` selects from the full pool matching the
-region regex, `<region> - AUTO` is a url-test over the same pool (`interval`
-60 seconds, `timeout` 3000 ms, `max-failed-times` 3, `lazy: false` and
-`tolerance` 50 ms), and `🚀 所有节点` / `🚀 所有节点 - AUTO` cover the
-full pool.  The selfhost topology (23 groups) keeps the same five region
-tiers with self-hosted nodes excluded, adds `*-自建` selectors for US/SG/JP
-(nodes carrying both the `selfhost|自建` tag and the region token), and a
-`🚀 所有节点 - 自建` catch-all for every tagged node.
-
-`PROXY` lists the available tiers plus `DIRECT`, and pins
-`default-selected: 🚀 所有节点` - the default path is explicit and the
-latency AUTO tier is only a manual choice.  `FINAL` and the application
-groups (`AI`, `Steam`, `Telegram`, `Entertainment`) follow the same tier list
-with `PROXY` / `DIRECT` on top; `SSH` leads with `DIRECT` / `PROXY`.  No
-group-level fallback exists: a node set that is present but dead fails
-closed, and the escape hatch is selecting `DIRECT` (or stopping the service).
-
-`tun.strict-route` is enabled in both profiles (`auto-route`, which it
-requires, is set as well).  The TUN carries IPv4 only (`ipv6: false`), and
-strict routing makes the address families it does not carry unreachable
-instead of letting them bypass the proxy; `route-exclude-address` keeps the
-private IPv4 ranges on the normal path, so LAN reachability is unchanged.
-The trade-off is intentional: IPv6 is cut for the host and through the
-gateway, so enable IPv6 in the profile (and revisit `strict-route`) when the
-deployment needs it.
+SSH initially selects DIRECT. Steam, FINAL and PROXY offer manual DIRECT.
+Telegram and Entertainment initially follow PROXY and can also select a
+specific tier group.
 
 ### Rule provider sources
 
@@ -222,135 +190,83 @@ rule-set `behavior` is the payload type, not a hint: `dns.nameserver-policy`
 rejects an `ipcidr` rule-set at config load ("rule provider type error,
 expect domain") and accepts a `classical` set only with a warning that just
 its domain rules are matched, so the internal/direct domain sets stay
-`domain` behavior.  The custom rules render before the geo rules, so they
-override them; the internal set routes its domains `DIRECT` and resolves
+`domain` behavior.  Custom rules take precedence over the remaining geo rules after the AI policy; the internal set routes its domains `DIRECT` and resolves
 them through the internal nameservers, while the direct set resolves through
 the domestic DoH pair, mirroring its route.  Arbitrary rule syntax
 (`PROCESS-NAME`, ...) belongs in a copied template's `rules:` block.
 
-### Providers and self-hosted nodes
+### Providers and tiers
 
-`mihomo_client_proxy_providers` holds the airport subscriptions keyed by
-name; a `type: http` provider without an explicit `path` gets
-`./providers/<name>.yaml`.  Both templates default provider health checks
-to the same probe URL, 60-second interval, 3-second timeout and `lazy: false`
-as the AUTO groups. Explicit provider `health-check` settings take precedence.
-The reserved `selfhost` file provider
-(`./providers/selfhost.yaml`) is injected last in the host and mirror renders;
-the subscription render inlines the same nodes under `proxies` instead.  Its
-node list is the concatenation of `mihomo_client_selfhost_proxies`
-(inline clash mappings) and the artifacts named by
-`mihomo_client_selfhost_files` (the `mihomo_server` role writes
-`config/client_outbounds/<host>.proxies.yml`).  A change to the provider
-restarts mihomo instead of relying on the in-process hot reload.
-
-The artifact entries go through Ansible's file lookup, so a relative path
-resolves against the role/playbook directories, not the working directory:
-anchor it with `{{ playbook_dir }}`-based or absolute paths.  Every node
-name must carry the `selfhost|自建` tag (the role fails the play otherwise)
-and a region token (the region regexes live in the profile templates, so
-they match at load time).  In the plain profile the region token merges the
-node into the normal region groups; in the selfhost profile the tag
-additionally selects the `*-自建` tier.  At least one node source must exist,
-otherwise the role fails the play.
-
-For a chain-proxy deployment, let the role add chained variants for the
-protocols you actually run:
+An inline provider can combine a Vault-backed payload with controller-local
+artifacts produced by `mihomo_server`. HTTP providers update independently.
+A native file provider needs its file on every client consuming the profile.
 
 ```yaml
-mihomo_client_selfhost_tier: true
-mihomo_client_selfhost_chain_enabled: true
-mihomo_client_selfhost_chain_protocols:
-  - ss
-  - http
-  - socks5
-mihomo_client_selfhost_chain_dialers:
-  US: "🇺🇸 美国节点 - AUTO"
-  JP: "🇯🇵 日本节点 - AUTO"
-  SG: "🇸🇬 新加坡节点 - AUTO"
-mihomo_client_selfhost_chain_udp: false
+mihomo_client_proxy_providers:
+  airport:
+    type: http
+    url: "{{ vault_airport_url }}"
+  selfhost:
+    type: inline
+    payload_files:
+      - "{{ playbook_dir }}/client_outbounds/node01.proxies.yml"
+    dialer_by_region:
+      us: "🇺🇸 美国节点 - AUTO"
+    chain_variants:
+      protocols: [ss]
+  residential:
+    type: inline
+    payload: "{{ vault_residential_nodes }}"
+    dialer_by_region:
+      us: "🇺🇸 美国节点 - AUTO"
+      jp: "🇯🇵 日本节点 - AUTO"
+
+mihomo_client_extra_tiers:
+  - name: selfhost
+    label: 自建
+  - name: residential
+    label: 住宅
+    types: [select]
 ```
 
-`mihomo_client_selfhost_chain_protocols` is the only protocol switch: no
-protocol is cloned by default.  The shipped default is `http`/`socks5`
-because those listeners must never be exposed directly; add `ss` (the chain
-landing implemented by `mihomo_server`) when the server runs shadowsocks, and
-add another type only when you actually have such a self-hosted node.
+Inline tiers infer the regions represented by their node names. Specify
+`regions: [us, jp]` for an HTTP/file tier or to pin the displayed regions.
+Extra tiers omit their catch-all by default; set `catch_all: true` to create
+`🚀 所有节点 - <label>`. An empty region list is therefore valid only with
+`catch_all: true`. Set `providers` on a tier when it consumes several named
+providers. Each source can be assigned once. The region labels and regexes
+live in `vars/main.yml` (`_mihomo_client_regions`) and are passed to the
+filter, so a custom region catalog is a role-var override rather than a
+template edit.
 
-For a node named `selfhost-US-node01-ss`, the role writes both:
+For one shared upstream, use native `override.dialer-proxy`. For regional
+upstreams use `dialer_by_region`. Inline HTTP/SOCKS5 landings require an
+upstream. A static provider with `chain_variants` keeps an original and
+a suffixed copy for listed protocols such as SS; HTTP/SOCKS5 receive their
+dialer in place. Managed dialers target generated provider groups and the
+provider dependency graph must be acyclic. HTTP/file sources with regional
+dialers require runtime `override-expr` support (tested on Mihomo v1.19.34).
 
-```yaml
-- name: selfhost-US-node01-ss          # direct, original udp value
-  udp: true
-- name: selfhost-US-node01-ss-chain    # clone
-  udp: false
-  dialer-proxy: 🇺🇸 美国节点 - AUTO
-```
+### Migration from the paired templates
 
-The region token is the second `-`-separated segment of the node name; it
-selects the dialer from `mihomo_client_selfhost_chain_dialers`, with
-`mihomo_client_selfhost_chain_default_dialer` as the fallback.  The
-recommended target is the region `- AUTO` url-test group because it is
-health-checked and automatic; a selector is also valid when the airport has
-nodes with very different peering to the VPS.  Never target a `*-自建` group:
-the filter rejects a dialer that matches the selfhost tag, and auto chain
-requires the selfhost-tier profile because the plain profile's region groups
-include selfhost nodes (which would let a chain select itself).
-
-HTTP and SOCKS5 are different: a listed `http`/`socks5` node is chain-only.
-The role writes `dialer-proxy` on the original node, never a direct variant,
-and fails when no dialer can be resolved.  Remove them from the list only when
-you do not deploy the generic proxy listener.  The `mihomo_server` listener
-takes users and defaults to SOCKS5 with TLS for exactly this use case; see the
-server role's
-[Generic HTTP/SOCKS landing](../mihomo_server/README.md#generic-httpsocks-landing)
-section.  Plain HTTP/SOCKS5 through an untrusted airport exposes the VPS
-proxy credentials and destinations, so keep TLS enabled and verify the
-certificate.
-
-The generated chain nodes default to `udp: false`.  This is deliberate: the
-direct node keeps UDP, while the chain path is TCP-only.  SS native UDP relay
-through an AnyTLS dialer is not reliable in practice, and a broken UDP path
-can make YouTube's QUIC retries surface as playback-interruption toasts.
-`mihomo_client_selfhost_chain_udp` is the single UDP switch for every
-generated chain node.  Direct nodes keep their own `udp` value.  HTTP has no
-UDP and ignores the switch.  A `mihomo_server` generic SOCKS5 landing also
-needs `mihomo_server_proxy_udp: true` on the server; both roles default to
-TCP-only.  Set it to true only after verifying UDP through the specific chain;
-otherwise keep UDP on the direct node.
-
-SS AEAD is the chain landing baseline implemented by `mihomo_server`; add
-`ss` explicitly to `mihomo_client_selfhost_chain_protocols` for it.  If you
-have VMess nodes from another source, add `vmess`; there is no VMess listener
-in `mihomo_server`.  UDP-transport protocols (hysteria2, tuic) and
-TLS-camouflage protocols (VLESS REALITY, AnyTLS) may not relay through an
-airport node; do not list them unless the airport is known to relay them.
+Move `mihomo_client_selfhost_proxies` to an inline provider's `payload` and
+`mihomo_client_selfhost_files` to its `payload_files`. Replace the old tier
+switch with an entry in `mihomo_client_extra_tiers`. To reproduce the old
+selfhost group set, specify label 自建, regions [sg, jp, us], types [select]
+and `catch_all: true` for the old `🚀 所有节点 - 自建` group.
+Move the regional chain mapping to `dialer_by_region` using lowercase IDs.
+Move clone protocols, suffix, fallback dialer and UDP settings into
+`chain_variants`. Remove explicit references to `config.selfhost.yaml.j2`.
+The role retires the old `providers/selfhost.yaml` by its ownership header.
+With custom templates or file providers, review that file manually.
 
 ### Subscription artifact
 
-When `mihomo_client_local_artifacts_dir` is set together with
-`mihomo_client_rule_provider_base_url`, the role writes two files to that
-directory: `<host>.config.yml` is the host profile mirror (as before), and
-`<host>.subscription.yml` is the GUI-client subscription render.  The latter
-is meant for manual upload to a Gist or another subscription endpoint, so it
-differs from the host profile in three ways: the self-hosted nodes are inlined
-under `proxies` instead of the `selfhost` file provider, the rule providers
-use the URL base, and `external-controller`, `external-ui` and `secret` are
-omitted (the GUI client owns its own API).  Airport providers remain HTTP
-subscriptions.
-
-The rest of the profile is still the TUN gateway profile (`tun`,
-`allow-lan`, `bind-address`, `mixed-port`, DNS listen on `0.0.0.0:53`); review
-those settings for the GUI client before publishing.  The airport
-subscription URLs and the inlined self-hosted nodes are credentials, so use a
-secret Gist or a private endpoint, not a public one.  The `<host>.config.yml`
-mirror keeps the file selfhost provider and the generated Clash API secret.
-
-```yaml
-mihomo_client_rule_provider_base_url: >-
-  https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta
-mihomo_client_local_artifacts_dir: "{{ playbook_dir }}/dist/mihomo-profiles"
-```
+Setting both `mihomo_client_local_artifacts_dir` and
+`mihomo_client_rule_provider_base_url` writes the host mirror and a GUI
+subscription. Both contain identical proxy providers and groups. The
+subscription omits the controller API, dashboard and secret. Both files
+contain provider credentials and use mode 0600.
 
 ## DNS
 
@@ -407,47 +323,9 @@ run.
 
 ## Customizing the profile
 
-1. Copy the closest shipped template - `templates/etc/mihomo/config.yaml.j2`
-   for the plain profile or `templates/etc/mihomo/config.selfhost.yaml.j2`
-   for the selfhost-tier profile (e.g. into `templates/mihomo-custom.yaml.j2`
-   next to the playbook).
-2. Edit the static YAML: change a region regex, add a proxy group, change
-   the DNS servers, add raw rules, ...
-3. Point `mihomo_client_config_template` at the copy.  The rendered result
-   is validated with `mihomo -t` before the service is (re)started.
-
-The shipped templates switch the rule-provider block between the bundle and
-URL forms based on `mihomo_client_rule_provider_base_url`, and the
-subscription render flips the selfhost/API shape through an internal flag.
-A copied template that replaces those blocks keeps only the form it contains.
-
-## When every node is unavailable
-
-The default path carries no group-level escape hatch: `PROXY` starts on the
-explicitly pinned `🚀 所有节点`, and a node set that is present but dead
-fails closed (connections fail, and the foreign DoH `#RULES` pair has no
-path either) instead of leaking traffic direct.  Two operational escape
-hatches remain:
-
-- select `DIRECT` in the dashboard - `PROXY`, `FINAL`, the application
-  groups and `SSH` carry it as a member for exactly this case (switching
-  `PROXY` covers every rule that targets it, and the DNS `#RULES` pair
-  follows);
-- `systemctl stop mihomo` - TUN mode owns its interception state (the TUN
-  device, the table-2022 routes and the `inet mihomo` nftables table holding
-  auto-redirect + dns-hijack), so stopping the service restores the normal
-  route for the host and the LAN.  The resolver is not restored by a plain
-  stop though: `/etc/resolv.conf` still points at `127.0.0.1` and
-  systemd-resolved stays disabled (`mihomo_client_state: absent` restores
-  both), so the host and gateway-DNS clients need a resolver until then.  A
-  hard `SIGKILL` cannot run the nftables cleanup; `nft delete table inet
-  mihomo` removes a leftover table.
-
-Group emptiness is a separate, softer case: mihomo's default
-`empty-fallback` (`COMPATIBLE`, documented as equivalent to `DIRECT`) makes
-a selected group whose filter resolves to no member behave like a direct
-connection, so a lapsed subscription degrades to direct instead of
-black-holing.
+Use inventory providers and tiers to configure the group layout. To change
+the static DNS or routing policy, copy `templates/etc/mihomo/config.yaml.j2`
+and point `mihomo_client_config_template` at the copy.
 
 ## Example playbook
 
@@ -480,23 +358,17 @@ Applying the roles directly (install first, as that composition does):
             url: "https://sub.example/api/v1/client/subscribe?token=..."
             proxy: DIRECT
             interval: 86400
-        mihomo_client_selfhost_files:
-          - "{{ playbook_dir }}/../config/client_outbounds/node01.proxies.yml"
-        mihomo_client_selfhost_proxies:
-          - name: selfhost-US-molecule-node01-ss
-            type: ss
-            server: 203.0.113.10
-            port: 8388
-            cipher: 2022-blake3-aes-128-gcm
-            password: "..."
-            udp: true
+          selfhost:
+            type: inline
+            payload_files:
+              - "{{ playbook_dir }}/../config/client_outbounds/node01.proxies.yml"
         mihomo_client_custom_proxied_rule_set_payload:
           - force-via-proxy.example
 ```
 
 ## Declarative teardown: `mihomo_client_state: absent`
 
-Removed: the profile, the role-managed selfhost provider, the unit, the
+Removed: the profile, the unit, the
 `tun` modules-load entry and the gateway sysctl drop-in (the runtime sysctl
 values stay until reboot).
 
@@ -506,7 +378,8 @@ systemd-resolved exists - a custom `/etc/resolv.conf` content that predates
 the deploy is not restored.
 
 Deliberately left in place: the binary, the subscription/provider data under
-`/etc/mihomo/providers/`, `cache.db`, the downloaded `BundleMRS.7z` /
+`/etc/mihomo/providers/` (except the retired role-managed `selfhost.yaml`),
+`cache.db`, the downloaded `BundleMRS.7z` /
 `rules/` extraction cache, the runtime ip rules/routes (mihomo removes
 those when it stops) and the controller-local credentials artifact
 (`host_vars/<host>/mihomo_client.yml`), profile mirror and subscription
@@ -517,6 +390,6 @@ render - remove them manually when no longer needed.
 - `ak1ra_lab.network.mihomo_install` deploys the binary (applied first by the
   consumer composition in `ansible-playbooks-services`);
 - `ak1ra_lab.network.mihomo_server` generates the VPS-side listeners and the
-  clash-format client nodes consumed through `mihomo_client_selfhost_files`;
+  clash-format client nodes consumed through inline provider `payload_files`;
 - `ak1ra_lab.network.tproxy` is the TPROXY plumbing for engines that need it
   (sing-box, ...) - this role intentionally does not use it.

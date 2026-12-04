@@ -13,10 +13,12 @@ consumer playbooks. Generated reference pages are built from each plugin's
 
    * - Filter
      - Purpose
+   * - :doc:`mihomo_proxy_profile_filter`
+     - Build proxy providers and tier-specific groups for the client.
    * - :doc:`mihomo_proxy_providers_filter`
-     - Render mihomo proxy providers and self-hosted node files.
+     - Normalize mihomo proxy-provider mappings and cache paths.
    * - :doc:`mihomo_selfhost_proxies_filter`
-     - Normalize self-hosted proxy mappings for the client profile.
+     - Validate static proxy nodes and expand optional chain variants.
    * - :doc:`mihomo_server_client_proxies_filter`
      - Render clash-format client nodes from the server listener spec.
    * - :doc:`mihomo_server_config_filter`
