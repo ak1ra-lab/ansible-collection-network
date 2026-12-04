@@ -68,6 +68,10 @@ def test_proxy_providers_derive_path_and_inject_selfhost() -> None:
 def test_proxy_providers_reserved_name_fails() -> None:
     with pytest.raises(AnsibleFilterError, match="reserved"):
         mihomo_proxy_providers({"providers": {"selfhost": {"type": "http", "url": "x"}}})
+    with pytest.raises(AnsibleFilterError, match="reserved"):
+        mihomo_proxy_providers({"providers": {"default": {"type": "http", "url": "x"}}})
+    with pytest.raises(AnsibleFilterError, match="reserved"):
+        mihomo_proxy_providers({"providers": {}, "selfhost_provider": "default"})
 
 
 def test_proxy_providers_can_omit_selfhost() -> None:

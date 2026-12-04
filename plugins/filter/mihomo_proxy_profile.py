@@ -272,8 +272,6 @@ def mihomo_proxy_profile(raw: dict, tiers: list, regions: dict, artifacts: dict 
     if artifacts is not None and not isinstance(artifacts, dict):
         raise AnsibleFilterError("artifacts must be a mapping")
     _strings(list(raw), "provider names")
-    if "default" in raw:
-        raise AnsibleFilterError("provider name 'default' is reserved by Mihomo")
     _strings(list(regions), "region IDs")
     for key, region in regions.items():
         if not isinstance(region, dict) or not all(
