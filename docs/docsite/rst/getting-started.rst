@@ -35,7 +35,7 @@ that compose the roles live in
 install that repository separately when you need ready-made deployment entry
 points.
 
-For development in this repository, ``just ansible-collection-install``
+For development in this repository, ``just collections-install``
 installs the collection under test, its Galaxy dependencies, and the shared
 test-only collections into ``.ansible/collections`` for lint, mypy, and docs.
 When developing against an unpublished sibling general checkout, run
@@ -64,7 +64,7 @@ Control-node requirements
   ``cpu_info``, and the ``random_*`` lookups). Certificate issuance is not
   part of this collection; the consumer supplies the TLS material.
 
-The development environment uses ``uv``; ``just ansible-collection-install``
+The development environment uses ``uv``; ``just collections-install``
 installs the collection under test, its Galaxy dependencies, and the shared
 test-only collections for lint/mypy/docs. Molecule installs the collection
 under test and the test collections from ``tests/requirements.yml`` itself.

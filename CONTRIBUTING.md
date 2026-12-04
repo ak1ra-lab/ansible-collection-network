@@ -7,12 +7,12 @@ uses rootful).
 
 ```shell
 just sync
-just ansible-collection-install
+just collections-install
 ```
 
 `just sync` installs the `dev` dependency group (ruff, mypy, ansible-core,
 ansible-lint, tox-ansible, pytest, Molecule, antsibull-docs, Sphinx).
-`just ansible-collection-install` installs this collection, its Galaxy
+`just collections-install` installs this collection, its Galaxy
 dependencies including `ak1ra_lab.general`, and the shared test-only
 collections from `tests/requirements.yml` into `.ansible/collections` for
 lint, mypy, and docs.
@@ -32,7 +32,8 @@ tox-ansible and CI resolve the published general from Galaxy.
 ## Checks
 
 ```shell
-just lint          # ruff check --fix + ruff format over plugins/ and tests/
+just fmt           # ruff check --fix + ruff format over plugins/ and tests/
+just lint          # read-only ruff check + format check
 just typecheck     # mypy over plugins/ and tests/
 just unit-test     # ansible-test units in the tox-ansible unit-py3.13-2.21 env
 just tox-list      # show the tox-ansible ansible-core/Python matrix

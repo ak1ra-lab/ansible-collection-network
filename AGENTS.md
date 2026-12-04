@@ -56,7 +56,8 @@ must not duplicate variable tables. Plugin docs come from the plugin source
 
 - Use **uv** and **just**; never `pip` or `poetry`. `just sync` installs the
   `dev` group.
-- Python: **ruff** and **mypy** via `just lint` and `just typecheck`.
+- Python: **ruff** and **mypy** via `just fmt` (fix), `just lint` (check), and
+  `just typecheck`.
   `ansible-test sanity` remains the authoritative gate.
 - Ansible: `just ansible-lint` (production profile) and **tox-ansible**
   (`just tox-list`, `just tox <env>`, `just unit-test`).
@@ -72,7 +73,7 @@ must not duplicate variable tables. Plugin docs come from the plugin source
 ## Workflow and safety
 
 - Install the collection, its Galaxy dependencies, and `tests/requirements.yml`
-  with `just ansible-collection-install` before lint, mypy, or docs. Use
+  with `just collections-install` before lint, mypy, or docs. Use
   `just collections-install-local` only for local co-development against an
   unpublished general checkout.
 - Runtime collection dependencies belong in `galaxy.yml`. The root

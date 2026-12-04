@@ -13,7 +13,8 @@ Common commands
 .. code-block:: shell
 
    uv sync --group dev
-   just lint          # ruff
+   just fmt           # ruff check --fix + ruff format
+   just lint          # read-only ruff check + format check
    just typecheck     # mypy against the installed collection namespace
    just unit-test     # tox-ansible unit environment
    just ansible-lint
