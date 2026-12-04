@@ -21,7 +21,7 @@ server and produces the client artifacts consumed by
   explicit non-empty variables always win;
 - clash-format client nodes written to
   `config/client_outbounds/<host>.proxies.yml`, ready to feed the client's
-  `providers/selfhost.yaml` through `mihomo_client_selfhost_files`.
+  inline providers through `payload_files`.
 
 The role owns the service identity (`mihomo` user/group), the listeners
 configuration, the systemd unit and the service.  The binary is deployed by
@@ -137,7 +137,7 @@ mihomo supports UDP on `socks` and `mixed` listeners.  The role keeps them
 TCP-only by default (`mihomo_server_proxy_udp: false`) so a chain does not
 depend on the airport carrying UDP.  Enable it only when every hop, including
 the airport, supports UDP; the client side needs
-`mihomo_client_selfhost_chain_udp: true` as well.  `http` has no UDP option
+`chain_variants.udp: true` for generated chain nodes as well.  `http` has no UDP option
 and ignores the setting.
 
 The role emits the matching client node(s) per user:
@@ -245,10 +245,7 @@ combined with port hopping.
 e.g. `selfhost-US-node01-ss` (shadowsocks is single-user, so no
 user segment), `selfhost-US-node01-alice-trojan` and
 `selfhost-US-node01-alice-socks5`.  The prefix
-(`mihomo_server_client_node_prefix`, default `selfhost`) plus the region
-token are what make the node appear in the client's region groups; the
-client's optional selfhost-tier profile additionally uses the prefix for
-its `*-自建` groups.  `<host-label>` is the first DNS label of
+(`mihomo_server_client_node_prefix`, default `selfhost`) identifies the source in node names. The region token is matched by the client region filters. `<host-label>` is the first DNS label of
 `mihomo_server_hostname` (hosts sharing a first label produce colliding
 node names).
 
@@ -452,8 +449,11 @@ Applying the roles directly:
 The client side then references the generated artifact:
 
 ```yaml
-mihomo_client_selfhost_files:
-  - "{{ playbook_dir }}/../config/client_outbounds/node01.proxies.yml"
+mihomo_client_proxy_providers:
+  selfhost:
+    type: inline
+    payload_files:
+      - "{{ playbook_dir }}/../config/client_outbounds/node01.proxies.yml"
 ```
 
 ## Declarative teardown: `mihomo_server_state: absent`
@@ -472,5 +472,4 @@ remove those manually when the credentials are no longer needed.
 - `ak1ra_lab.network.mihomo_install` deploys the binary (applied first by the
   consumer composition in `ansible-playbooks-services`);
 - `ak1ra_lab.network.mihomo_client` consumes the generated client nodes
-  through `mihomo_client_selfhost_files` (validated against the naming
-  contract before the play writes `providers/selfhost.yaml`).
+  through inline provider `payload_files`.

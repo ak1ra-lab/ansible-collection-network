@@ -13,9 +13,7 @@ to keep consistent in YAML:
   single-user, proxy/trojan/vless take a list, hysteria2/tuic/anytls take a
   username/uuid -> password mapping) and TLS fields are flat.
 * ``mihomo_server_client_proxies`` - the clash-format client nodes, named
-  ``<client_node_prefix>-<REGION>-<host>[-<user>]-<proto>`` (the default
-  ``selfhost`` prefix is what the client's ``selfhost|自建`` tag and region
-  regex groups pick up).  Hysteria2 port hopping switches the node from
+  ``<client_node_prefix>-<REGION>-<host>[-<user>]-<proto>``.  Hysteria2 port hopping switches the node from
   ``port`` to mihomo's ``ports`` plus ``hop-interval``.
 
 TLS is manual certificate/key paths (mihomo has no built-in ACME), except
@@ -1060,9 +1058,7 @@ def mihomo_server_client_proxies(
 
     Node names follow the naming contract consumed by the client profile:
     ``<client_node_prefix>-<REGION>-<host>[-<user>]-<proto>`` - the
-    ``selfhost`` prefix (default) and the region token (e.g. ``US``) are what
-    make the node appear in the client's region groups; the optional
-    selfhost-tier profile also uses the prefix for its ``*-自建`` groups.
+    region token (e.g. ``US``) selects the region within the provider tier.
 
     shadowsocks is single-user, so it emits exactly one ``-ss`` node using
     the server password; every other protocol emits one node per user.
@@ -1107,7 +1103,7 @@ def mihomo_server_client_proxies(
             advertises the post-quantum hybrid key exchange.
 
     Returns:
-        ``{"proxies": [...]}`` - the ``providers/selfhost.yaml`` artifact.
+        ``{"proxies": [...]}`` - the controller-local client artifact.
     """
     c = _populate(config, hostname="", region="", client_node_prefix="selfhost")
     alpn = _alpn(c)
