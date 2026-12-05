@@ -7,27 +7,24 @@ uses rootful).
 
 ```shell
 just sync
-just collections-install
+just collections-install-local
 ```
 
 `just sync` installs the `dev` dependency group (ruff, mypy, ansible-core,
 ansible-lint, tox-ansible, pytest, Molecule, antsibull-docs, Sphinx).
-`just collections-install` installs this collection, its Galaxy
-dependencies including `ak1ra_lab.general`, and the shared test-only
-collections from `tests/requirements.yml` into `.ansible/collections` for
-lint, mypy, and docs.
-
-When the sibling `ak1ra_lab.general` checkout is not published yet, overlay it
-for local work with:
+`just collections-install-local` installs the working tree, its Galaxy
+dependencies, and the shared test-only collections from `tests/requirements.yml`
+into `.ansible/collections` for lint, mypy, and docs. It also overlays the
+sibling `ak1ra_lab.general` checkout when it exists; use `GENERAL_COLLECTION`
+to point at another path:
 
 ```shell
-just collections-install-local
-# or
 GENERAL_COLLECTION=/path/to/ansible-collection-general just collections-install-local
 ```
 
-The overlay is local-only. `ansible-lint`, mypy, docs, and Molecule use it;
-tox-ansible and CI resolve the published general from Galaxy.
+`just collections-install` installs the released collection from Galaxy for a
+consumer-style check. The local overlay is used by `ansible-lint`, mypy, docs,
+and Molecule; tox-ansible and CI resolve the published general from Galaxy.
 
 ## Checks
 
@@ -50,12 +47,12 @@ devel/milestone matrix in `[tool.tox]`/`[tool.tox-ansible]`; run one entry with
 `just tox sanity-py3.13-2.21`. `ansible-test` selects
 `tests/sanity/ignore-<major>.<minor>.txt` by the ansible-core version under
 test, so when the devel/milestone job moves to a new minor, copy the current
-ignore file to the new version. Test-only collections come from
-`tests/requirements.yml` and are installed by `ade`; tox does not use the
-project-local `.ansible/collections`. The tox environments install the
-`galaxy.yml` dependencies, including `ak1ra_lab.general`, from Galaxy. To test
-against an unpublished general change, use the local overlay for lint, mypy,
-docs, and Molecule; tox-ansible and CI require the published general.
+ignore file to the new version. Tox-ansible/`ade` installs the test-only
+collections from `tests/requirements.yml` and the `galaxy.yml` dependencies,
+including `ak1ra_lab.general`, from Galaxy; tox does not use the project-local
+`.ansible/collections`. To test against an unpublished general change, use the
+local overlay for lint, mypy, docs, and Molecule; tox-ansible and CI require the
+published general.
 
 ## Testing with Molecule
 
@@ -93,12 +90,12 @@ just molecule-syntax
 just molecule-list
 ```
 
-Molecule's dependency action installs `tests/requirements.yml`;
-ansible-compat's prerun installs the collection under test and its `galaxy.yml`
-dependencies. When developing against an unpublished general checkout, run
-`just collections-install-local` first; the `just molecule-*` recipes keep
-Ansible data under the repository's `.ansible/` directory. CI resolves general
-from Galaxy.
+Molecule's dependency action installs the test-only
+`tests/requirements.yml`; ansible-compat's prerun installs the collection under
+test and its `galaxy.yml` dependencies. The `just molecule-*` recipes run
+`just collections-install-local` first, so they use the sibling general
+checkout when it exists and keep Ansible data under the repository's
+`.ansible/` directory. CI resolves general from Galaxy.
 
 ### Container runtime
 

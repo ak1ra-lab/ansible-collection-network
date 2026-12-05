@@ -47,7 +47,9 @@ jobs:
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
       - name: Sync the lint and docs dependencies
         run: uv sync --locked --no-dev --group lint --group docs
-      - name: Install the collection and test dependencies
+      # Installing the checkout resolves the runtime dependencies declared in
+      # galaxy.yml; tests/requirements.yml only adds the test-only collections.
+      - name: Install the collection and test-only requirements
         run: |
           mkdir -p .ansible/collections
           uv run --no-sync ansible-galaxy collection install \

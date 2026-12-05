@@ -86,8 +86,12 @@ ansible-galaxy collection install -r requirements.yml
 ```
 
 Galaxy also installs `ak1ra_lab.general >= 0.4.0` and the other declared
-dependencies. Certificate issuance is **not** part of this collection; the
-consumer supplies the TLS material.
+dependencies. The execution-environment metadata is in
+[`meta/execution-environment.yml`](meta/execution-environment.yml), its galaxy
+list is [`requirements.yml`](requirements.yml), and the controller Python
+requirements are in [`requirements.txt`](requirements.txt). Certificate
+issuance is **not** part of this collection; the consumer supplies the TLS
+material.
 
 See [Getting started](docs/docsite/rst/getting-started.rst) for control-node
 dependencies and the managed-node matrix.

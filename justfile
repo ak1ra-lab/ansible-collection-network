@@ -23,7 +23,7 @@ lint:
     uv run ruff format --check {{lint_paths}}
 
 # Run static type checks with mypy (the collection must be installed first)
-typecheck: collections-install
+typecheck: collections-install-local
     uv run mypy {{lint_paths}}
 
 # Show the tox-ansible environment matrix
@@ -38,20 +38,26 @@ tox env='sanity-py3.13-2.21':
 unit-test:
     uv run tox -e unit-py3.13-2.21 --ansible
 
-# Install the collection, Galaxy deps, and test-only collections for lint/mypy/docs.
+# Install the released collection and its Galaxy dependencies (consumer check)
 collections-install:
+    mkdir -p .ansible/collections
+    uv run ansible-galaxy collection install --force --collections-path .ansible/collections \
+        ak1ra_lab.network
+
+# Install the working tree, test collections, and sibling general checkout
+collections-install-local:
     mkdir -p .ansible/collections
     uv run ansible-galaxy collection install --force --collections-path .ansible/collections .
     uv run ansible-galaxy collection install -r tests/requirements.yml --collections-path .ansible/collections
-
-# Overlay a local sibling general checkout after the released dependencies.
-collections-install-local: collections-install
-    uv run ansible-galaxy collection install \
-        --force --collections-path .ansible/collections \
-        "${GENERAL_COLLECTION:-../ansible-collection-general}"
+    GENERAL="${GENERAL_COLLECTION:-../ansible-collection-general}"; \
+        if [ -d "$GENERAL" ]; then \
+            uv run ansible-galaxy collection install --force --collections-path .ansible/collections "$GENERAL"; \
+        else \
+            echo "local general checkout not found at $GENERAL; using the Galaxy release" >&2; \
+        fi
 
 # Lint all Ansible content with ansible-lint (production profile)
-ansible-lint:
+ansible-lint: collections-install-local
     ANSIBLE_HOME="$PWD/.ansible" uv run ansible-lint
 
 # Lint the antsibull-changelog fragments
@@ -77,12 +83,12 @@ docs-clean:
     rm -f docs/docsite/rst/*_role.rst docs/docsite/rst/*_module.rst docs/docsite/rst/*_lookup.rst docs/docsite/rst/*_filter.rst
 
 # Lint collection documentation with antsibull-docs
-docs-lint: collections-install docs-clean
+docs-lint: collections-install-local docs-clean
     ANSIBLE_HOME="$PWD/.ansible" uv run --group docs antsibull-docs --config-file docs/docsite/antsibull-docs.cfg lint-collection-docs --plugin-docs --validate-collection-refs self .
 
 # Regenerate the role/filter reference pages and build the Sphinx site into
 # docs/docsite/_build/html
-docs-build: collections-install docs-clean
+docs-build: collections-install-local docs-clean
     ANSIBLE_HOME="$PWD/.ansible" ANSIBLE_COLLECTIONS_PATH="$PWD/.ansible/collections" uv run --group docs bash docs/docsite/build.sh
 
 # Serve the last Sphinx build locally on http://127.0.0.1:8000
@@ -91,15 +97,15 @@ docs-serve: docs-build
 
 # Run every Molecule scenario. Scenarios are flat and each one owns its
 # containers; controller-only scenarios create none.
-molecule-test:
+molecule-test: collections-install-local
     ANSIBLE_HOME="$PWD/.ansible" uv run molecule test --all
 
 # Run one Molecule scenario by name
-molecule-test-one scenario:
+molecule-test-one scenario: collections-install-local
     ANSIBLE_HOME="$PWD/.ansible" uv run molecule test -s {{scenario}}
 
 # Syntax-check every scenario's converge playbook
-molecule-syntax:
+molecule-syntax: collections-install-local
     ANSIBLE_HOME="$PWD/.ansible" uv run molecule syntax --all
 
 # List the Molecule scenarios

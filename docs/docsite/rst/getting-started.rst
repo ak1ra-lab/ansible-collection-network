@@ -35,12 +35,13 @@ that compose the roles live in
 install that repository separately when you need ready-made deployment entry
 points.
 
-For development in this repository, ``just collections-install``
-installs the collection under test, its Galaxy dependencies, and the shared
-test-only collections into ``.ansible/collections`` for lint, mypy, and docs.
-When developing against an unpublished sibling general checkout, run
-``just collections-install-local`` first; tox-ansible and CI resolve the
-published general from Galaxy.
+For development in this repository, ``just collections-install-local``
+installs the working tree, its Galaxy dependencies, and the shared test-only
+collections into ``.ansible/collections`` for lint, mypy, and docs. It overlays
+the sibling ``ak1ra_lab.general`` checkout when it exists; set
+``GENERAL_COLLECTION`` to use another path. ``just collections-install``
+installs the released collection from Galaxy for a consumer-style check.
+tox-ansible and CI resolve the published general from Galaxy.
 
 Control-node requirements
 -------------------------
@@ -64,10 +65,10 @@ Control-node requirements
   ``cpu_info``, and the ``random_*`` lookups). Certificate issuance is not
   part of this collection; the consumer supplies the TLS material.
 
-The development environment uses ``uv``; ``just collections-install``
-installs the collection under test, its Galaxy dependencies, and the shared
-test-only collections for lint/mypy/docs. Molecule installs the collection
-under test and the test collections from ``tests/requirements.yml`` itself.
+The development environment uses ``uv``; ``just collections-install-local``
+installs the working tree, its Galaxy dependencies, and the shared test-only
+collections for lint/mypy/docs. Molecule installs the collection under test and
+the test collections from ``tests/requirements.yml`` itself.
 
 Managed-node requirements
 -------------------------

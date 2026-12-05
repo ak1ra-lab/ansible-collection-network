@@ -73,13 +73,19 @@ must not duplicate variable tables. Plugin docs come from the plugin source
 
 ## Workflow and safety
 
-- Install the collection, its Galaxy dependencies, and `tests/requirements.yml`
-  with `just collections-install` before lint, mypy, or docs. Use
-  `just collections-install-local` only for local co-development against an
-  unpublished general checkout.
-- Runtime collection dependencies belong in `galaxy.yml`. The root
-  `requirements.yml` is only the ansible-builder execution-environment list;
-  test-only collections live in `tests/requirements.yml`.
+- Runtime collection dependencies belong in `galaxy.yml`; installing the
+  working tree (`.`) resolves them. The root `requirements.yml` is only the
+  ansible-builder execution-environment list, and `tests/requirements.yml`
+  holds only the test-only collections.
+- `just collections-install` installs the released collection from Galaxy for
+  a consumer-style check. `just collections-install-local` installs the
+  working tree and `tests/requirements.yml`, then overlays a sibling
+  `../ansible-collection-general` checkout when it exists; mypy and the docs
+  recipes depend on it.
+- Local lint and Molecule use the working tree too: ansible-compat installs it
+  and its `galaxy.yml` dependencies, and Molecule's dependency action installs
+  `tests/requirements.yml`. Tox-ansible/ADE and CI resolve the published
+  general from Galaxy.
 - Preserve public behavior unless the task explicitly changes it; keep changes
   consistent with the existing layout and naming.
 - Do not add unpublished-dependency workarounds to CI, tests, docs, or release.
