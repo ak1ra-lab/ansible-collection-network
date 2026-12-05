@@ -1,13 +1,14 @@
 ---
 # ak1ra_lab.network.mihomo_client - public variable contract
 #
-# Deploys the mihomo TUN transparent-gateway profile based on the
-# `mihomo-setup` deployment: the TUN inbound (auto-route + auto-redirect +
-# auto-detect-interface + dns-hijack) captures both local and LAN-forwarded
-# traffic, so no nftables/TPROXY plumbing and no `ak1ra_lab.network.nft_tproxy`
-# dependency is involved.  LAN clients only need this host as their
-# gateway/DNS (`mihomo_client_mode: gateway` sets `net.ipv4.ip_forward=1` and
-# relaxes rp_filter).
+# Deploys the mihomo transparent-proxy client profile in either TUN mode
+# (default, self-contained `tun` inbound with auto-route/auto-redirect and
+# dns-hijack) or TPROXY mode (`tproxy-port` + `routing-mark`, composed in a
+# playbook with `ak1ra_lab.network.nft_tproxy`).  In `tun` mode, LAN clients
+# only need this host as their gateway/DNS (`mihomo_client_mode: gateway` sets
+# `net.ipv4.ip_forward=1` and relaxes rp_filter); in `tproxy` mode,
+# `ak1ra_lab.network.nft_tproxy` owns the host nftables rules, policy routing,
+# and forwarding sysctls.
 #
 # Provider sources and tier settings generate the proxy groups in the shipped profile.
 #
@@ -21,9 +22,14 @@
 
 mihomo_client_state: present
 
-# `gateway` deploys the LAN-gateway sysctl drop-in (ip_forward/rp_filter);
-# `local` is the host-only shape (e.g. a laptop) and removes it again.
+# `gateway` deploys the LAN-gateway sysctl drop-in (ip_forward/rp_filter) in
+# `tun` mode; `local` is the host-only shape (e.g. a laptop) and removes it again.
 mihomo_client_mode: gateway
+
+# Transparent-proxy inbound transport on the managed host:
+#   tun    - self-contained TUN device (auto-route + auto-redirect + dns-hijack)
+#   tproxy - TPROXY listener + outbound routing-mark for ak1ra_lab.network.nft_tproxy
+mihomo_client_inbound_mode: tun
 
 # ── Profile template ─────────────────────────────────────────────────────────
 
@@ -33,6 +39,13 @@ mihomo_client_config_template: etc/mihomo/config.yaml.j2
 
 # Values rendered into the profile template.
 mihomo_client_mixed_port: 7890
+
+# TPROXY inbound port and outbound SO_MARK rendered on the managed host when
+# `mihomo_client_inbound_mode: tproxy` (aligned with `nft_tproxy_listen_port`
+# and `nft_tproxy_bypass_mark`).  Set `mihomo_client_routing_mark: 0` to omit
+# `routing-mark` when relying solely on nftables skuid/skgid marking.
+mihomo_client_tproxy_port: 7895
+mihomo_client_routing_mark: 225
 
 # Clash API secret.  Generated with the ak1ra_lab.general.random_password
 # lookup (control-node CSPRNG) when empty and persisted to
@@ -180,11 +193,12 @@ mihomo_client_local_artifacts_dir: ""
 mihomo_client_host_vars_file: >-
   {{ playbook_dir }}/host_vars/{{ inventory_hostname }}/mihomo_client.yml
 
-# ── LAN-gateway sysctl (mihomo_client_mode: gateway) ─────────────────────────
+# ── LAN-gateway sysctl (mihomo_client_mode: gateway, inbound_mode: tun) ──────
 
 # ip_forward is required to forward LAN traffic; rp_filter=0 avoids dropping
 # packets on the asymmetric proxy path (the booleans map to the sysctl
-# values 1/0).  Neither key is touched in `local` mode (and the drop-in is
-# removed).
+# values 1/0).  Neither key is touched in `local` mode or `tproxy` inbound mode
+# (the drop-in is removed; `ak1ra_lab.network.nft_tproxy` owns forwarding
+# sysctls in TPROXY deployments).
 mihomo_client_sysctl_ip_forward: true
 mihomo_client_sysctl_rp_filter: false

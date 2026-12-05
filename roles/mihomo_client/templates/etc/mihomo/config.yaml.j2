@@ -12,6 +12,7 @@
   'custom-proxied-rule-set-ip': {'behavior': 'ipcidr', 'payload': mihomo_client_custom_proxied_rule_set_ip_payload},
 } %}
 {% set _subscription = _mihomo_client_subscription_render | default(false) | ansible.builtin.bool %}
+{% set _tproxy = (not _subscription) and (mihomo_client_inbound_mode == 'tproxy') %}
 {% set _rule_provider_base_url = mihomo_client_rule_provider_base_url | default('', true) | trim('/') %}
 {% set _rule_providers = _mihomo_client_builtin_rule_providers %}
 {% set _rule_extensions = _mihomo_client_rule_extensions | default({'rule-providers': {}, 'rules': [], 'nameserver-policy': {}}) %}
@@ -43,9 +44,16 @@ mode: rule
 log-level: warning
 
 mixed-port: {{ mihomo_client_mixed_port }}
+{% if _tproxy %}
+tproxy-port: {{ mihomo_client_tproxy_port }}
+{% if mihomo_client_routing_mark | int > 0 %}
+routing-mark: {{ mihomo_client_routing_mark | int }}
+{% endif %}
+{% endif %}
 allow-lan: true
 bind-address: "*"
 
+{% if not _tproxy %}
 tun:
   enable: true
   stack: mixed
@@ -66,6 +74,7 @@ tun:
   mtu: 1500
   gso: true
 
+{% endif %}
 ipv6: false
 
 {% if not _subscription %}

@@ -203,7 +203,6 @@ def assert_common_sections(profile: dict[str, Any]) -> None:
             target = parts[-1]
         assert target in group_names | {"DIRECT", "REJECT"}
 
-    assert profile["tun"]["strict-route"] is True
     assert rules[0] == "RULE-SET,geosite-category-ai-!cn,AI"
     assert rules[-1] == "MATCH,FINAL"
     assert rules.index("RULE-SET,geosite-private,DIRECT") < rules.index("DST-PORT,22,SSH")
@@ -254,7 +253,52 @@ def test_plain_profile_structure(mihomo_client_defaults: dict[str, Any]) -> None
     # self-hosted nodes out of the normal region groups.
     assert not [group for group in groups if group["name"].endswith(" - 自建")]
     assert all("exclude-filter" not in group for group in groups)
+    assert profile["tun"]["strict-route"] is True
+    assert "tproxy-port" not in profile
+    assert "routing-mark" not in profile
     assert_common_sections(profile)
+
+
+def test_tproxy_inbound_mode_renders_tproxy_port_and_omits_tun(mihomo_client_defaults: dict[str, Any]) -> None:
+    profile = render_profile(
+        profile_vars(
+            mihomo_client_defaults,
+            mihomo_client_inbound_mode="tproxy",
+            mihomo_client_tproxy_port=7896,
+            mihomo_client_routing_mark=226,
+        )
+    )
+
+    assert profile["tproxy-port"] == 7896
+    assert profile["routing-mark"] == 226
+    assert "tun" not in profile
+    assert_common_sections(profile)
+
+
+def test_tproxy_inbound_mode_omits_routing_mark_when_zero(mihomo_client_defaults: dict[str, Any]) -> None:
+    profile = render_profile(
+        profile_vars(
+            mihomo_client_defaults,
+            mihomo_client_inbound_mode="tproxy",
+            mihomo_client_routing_mark=0,
+        )
+    )
+
+    assert profile["tproxy-port"] == 7895
+    assert "routing-mark" not in profile
+    assert "tun" not in profile
+
+
+def test_subscription_keeps_tun_when_host_uses_tproxy(mihomo_client_defaults: dict[str, Any]) -> None:
+    variables = profile_vars(mihomo_client_defaults, mihomo_client_inbound_mode="tproxy")
+    host = render_profile(variables)
+    subscription = render_profile({**variables, "_mihomo_client_subscription_render": True})
+
+    assert host["tproxy-port"] == 7895
+    assert "tun" not in host
+    assert subscription["tun"]["enable"] is True
+    assert subscription["tun"]["strict-route"] is True
+    assert {"tproxy-port", "routing-mark", "secret", "external-controller", "external-ui"}.isdisjoint(subscription)
 
 
 def test_empty_provider_profile_renders_direct_only(mihomo_client_defaults: dict[str, Any]) -> None:

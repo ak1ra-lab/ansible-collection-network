@@ -26,6 +26,36 @@
       (got: {{ mihomo_client_mode }})
     quiet: true
 
+- name: validate mihomo_client_inbound_mode
+  ansible.builtin.assert:
+    that:
+      - mihomo_client_inbound_mode in mihomo_client_inbound_mode_available
+    fail_msg: >-
+      mihomo_client_inbound_mode must be one of {{ mihomo_client_inbound_mode_available }}
+      (got: {{ mihomo_client_inbound_mode }})
+    quiet: true
+
+- name: validate the mihomo_client tproxy settings
+  when: mihomo_client_inbound_mode == 'tproxy'
+  ansible.builtin.assert:
+    that:
+      - mihomo_client_tproxy_port is not boolean
+      - mihomo_client_tproxy_port | int > 0
+      - mihomo_client_tproxy_port | int < 65536
+      - mihomo_client_tproxy_port | int != mihomo_client_mixed_port | int
+      - mihomo_client_tproxy_port | int not in [53, 9090]
+      - mihomo_client_routing_mark is not boolean
+      - mihomo_client_routing_mark | int >= 0
+      - mihomo_client_routing_mark | int <= 2147483647
+    fail_msg: |
+      mihomo_client tproxy settings are invalid:
+        mihomo_client_tproxy_port must be 1..65535 and must not collide with
+        mihomo_client_mixed_port ({{ mihomo_client_mixed_port }}), 53, or 9090
+        (got: {{ mihomo_client_tproxy_port }})
+        mihomo_client_routing_mark must be an integer within 0..2147483647
+        (got: {{ mihomo_client_routing_mark }})
+    quiet: true
+
 - name: validate the mihomo_client profile settings
   ansible.builtin.assert:
     that:

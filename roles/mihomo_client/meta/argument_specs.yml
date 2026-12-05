@@ -1,10 +1,10 @@
 ---
 argument_specs:
   main:
-    short_description: Deploy the mihomo TUN client profile
+    short_description: Deploy the mihomo TUN or TPROXY client profile
     description:
-      - Deploy the mihomo TUN transparent-gateway or local profile, the service identity, the systemd unit, and the optional
-        LAN-gateway sysctl drop-in. The mihomo binary is installed by ak1ra_lab.network.mihomo_install.
+      - Deploy the mihomo TUN or TPROXY transparent-gateway or local profile, the service identity, the systemd unit,
+        and the optional LAN-gateway sysctl drop-in. The mihomo binary is installed by ak1ra_lab.network.mihomo_install.
     options:
       mihomo_client_state:
         description: 'Declarative state: present applies the role-managed artifacts, absent tears them down.'
@@ -15,12 +15,23 @@ argument_specs:
         default: present
         required: false
       mihomo_client_mode:
-        description: gateway deploys the LAN-gateway sysctl drop-in; local removes it for a host-only profile.
+        description: gateway deploys the LAN-gateway sysctl drop-in in tun mode; local removes it for a host-only profile.
         type: str
         choices:
           - gateway
           - local
         default: gateway
+        required: false
+      mihomo_client_inbound_mode:
+        description: >-
+          Transparent-proxy inbound transport on the managed host: tun uses Mihomo's self-contained TUN stack;
+          tproxy renders tproxy-port and routing-mark for composition with ak1ra_lab.network.nft_tproxy.
+          GUI subscription renders keep the tun shape regardless of this setting.
+        type: str
+        choices:
+          - tun
+          - tproxy
+        default: tun
         required: false
       mihomo_client_config_template:
         description: Template rendered to the managed config.yaml.
@@ -30,6 +41,18 @@ argument_specs:
         description: Local mixed HTTP/SOCKS5 inbound port rendered into the mihomo profile.
         type: int
         default: 7890
+        required: false
+      mihomo_client_tproxy_port:
+        description: Local TPROXY inbound port rendered when mihomo_client_inbound_mode is tproxy.
+        type: int
+        default: 7895
+        required: false
+      mihomo_client_routing_mark:
+        description: >-
+          Outbound SO_MARK rendered as routing-mark when mihomo_client_inbound_mode is tproxy (loop prevention
+          aligned with nft_tproxy_bypass_mark). Set to 0 to omit routing-mark.
+        type: int
+        default: 225
         required: false
       mihomo_client_api_secret:
         description: Clash API secret. Generated when empty and persisted to mihomo_client_host_vars_file; a

@@ -148,6 +148,7 @@
     _mihomo_client_subscription_render: true
 
 - name: persist the tun kernel module at boot
+  when: mihomo_client_inbound_mode == 'tun'
   ansible.builtin.template:
     src: etc/modules-load.d/ansible-mihomo-client.conf.j2
     dest: "{{ _mihomo_client_modules_file }}"
@@ -155,8 +156,16 @@
     group: root
     mode: "0644"
 
-- name: "enable LAN forwarding (mihomo_client_mode: gateway)"
-  when: mihomo_client_mode == 'gateway'
+- name: "remove the tun kernel module entry (mihomo_client_inbound_mode: tproxy)"
+  when: mihomo_client_inbound_mode != 'tun'
+  ansible.builtin.file:
+    path: "{{ _mihomo_client_modules_file }}"
+    state: absent
+
+- name: "enable LAN forwarding (mihomo_client_mode: gateway, tun inbound)"
+  when:
+    - mihomo_client_mode == 'gateway'
+    - mihomo_client_inbound_mode == 'tun'
   ansible.posix.sysctl:
     name: "{{ param.name }}"
     value: "{{ param.value }}"
@@ -173,8 +182,8 @@
     loop_var: param
     label: "{{ param.name }}"
 
-- name: "remove the LAN-gateway sysctl drop-in (mihomo_client_mode: local)"
-  when: mihomo_client_mode == 'local'
+- name: remove the LAN-gateway sysctl drop-in when not in tun gateway mode
+  when: mihomo_client_mode == 'local' or mihomo_client_inbound_mode != 'tun'
   ansible.builtin.file:
     path: "{{ _mihomo_client_sysctl_file }}"
     state: absent

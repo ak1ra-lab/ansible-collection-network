@@ -12,6 +12,9 @@ mihomo_client_state_available:
 mihomo_client_mode_available:
   - gateway
   - local
+mihomo_client_inbound_mode_available:
+  - tun
+  - tproxy
 
 # Service identity and fixed paths.  The role owns the `mihomo` user/group and
 # the /etc/mihomo + binary layout; the binary itself is deployed by
