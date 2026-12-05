@@ -65,6 +65,8 @@
     - nft_socket
     - nf_tproxy_ipv4
     - nf_tproxy_ipv6
+    - nft_chain_nat
+    - nft_redir
     - nf_conntrack
     - tcp_bbr
   loop_control:

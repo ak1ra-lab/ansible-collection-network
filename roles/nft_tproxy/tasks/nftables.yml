@@ -12,6 +12,29 @@
   loop_control:
     loop_var: module
 
+- name: ensure DNS redirect NAT kernel modules are loaded
+  when: nft_tproxy_dns_mode == 'redirect'
+  community.general.modprobe:
+    name: "{{ module }}"
+    state: present
+    persistent: present
+  loop:
+    - nft_chain_nat
+    - nft_redir
+  loop_control:
+    loop_var: module
+
+- name: remove DNS redirect modules-load entries when redirect mode is inactive
+  when: nft_tproxy_dns_mode != 'redirect'
+  ansible.builtin.file:
+    path: "/etc/modules-load.d/{{ module }}.conf"
+    state: absent
+  loop:
+    - nft_chain_nat
+    - nft_redir
+  loop_control:
+    loop_var: module
+
 - name: copy nftables.service systemd service unit
   ansible.builtin.copy:
     src: etc/systemd/system/nftables.service

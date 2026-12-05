@@ -2,6 +2,8 @@
 # {{ ansible_managed | default('Ansible managed') }}
 
 {% set _ipv6 = nft_tproxy_enable_ipv6 | ansible.builtin.bool %}
+{% set _proxy_user = nft_tproxy_user | trim %}
+{% set _proxy_group = nft_tproxy_group | trim %}
 # ip route show default | awk '/default/ {print $5}'
 define INTERFACE = "{{ nft_tproxy_interface }}"
 {% if _ipv6 %}
@@ -10,6 +12,9 @@ define INTERFACE6 = "{{ nft_tproxy_interface6 }}"
 
 # proxy engine tproxy inbound (see nft_tproxy_listen_port)
 define TPROXY_PORT = {{ nft_tproxy_listen_port }}
+{% if nft_tproxy_dns_mode == 'redirect' %}
+define DNS_PORT = {{ nft_tproxy_dns_port }}
+{% endif %}
 
 # ip -f inet rule add fwmark $PROXY_MARK lookup $PROXY_ROUTE_TABLE
 # ip -f inet route add local default dev lo table $PROXY_ROUTE_TABLE
@@ -29,8 +34,8 @@ define ROUTE_DEFAULT_MARK = {{ nft_tproxy_bypass_mark }}
 
 # https://wiki.debian.org/SystemGroups#Groups_with_an_associated_user
 # proxy:x:13:13:proxy:/bin:/usr/sbin/nologin
-define PROXY_UID = {{ nft_tproxy_uid }}
-define PROXY_GID = {{ nft_tproxy_gid }}
+define PROXY_UID = {{ (_proxy_user | ansible.builtin.to_json) if (_proxy_user | length > 0) else nft_tproxy_uid }}
+define PROXY_GID = {{ (_proxy_group | ansible.builtin.to_json) if (_proxy_group | length > 0) else nft_tproxy_gid }}
 
 table inet ansible_tproxy {
 	# Special-Purpose IPv4 addresses that should bypass transparent proxy
@@ -134,9 +139,6 @@ table inet ansible_tproxy {
 		iifname != "lo" accept comment "Local mode: bypass non-loopback ingress"
 
 {% endif %}
-		# DNS Transparent Proxy
-		meta l4proto { tcp, udp } th dport 53 tproxy to :$TPROXY_PORT meta mark set $PROXY_MARK accept comment "DNS Transparent Proxy"
-
 		# Reject direct access to tproxy port to prevent loops
 		fib daddr type local meta l4proto { tcp, udp } \
 			th dport $TPROXY_PORT log prefix "ansible-tproxy tproxy-loop: " level warn \
@@ -153,6 +155,16 @@ table inet ansible_tproxy {
 		ip6 daddr @custom_rejected_ip6 log prefix "ansible-tproxy reject: " level warn reject with icmpx type no-route comment "Reject custom addresses (IPv6)"
 
 {% endif %}
+{% endif %}
+{% if nft_tproxy_dns_mode == 'tproxy' %}
+		# DNS Transparent Proxy
+		meta l4proto { tcp, udp } th dport 53 tproxy to :$TPROXY_PORT meta mark set $PROXY_MARK accept comment "DNS Transparent Proxy"
+{% elif nft_tproxy_dns_mode == 'redirect' %}
+		# Bypass TPROXY so nat prerouting redirects DNS to DNS_PORT
+		meta l4proto { tcp, udp } th dport 53 accept comment "Bypass TPROXY for DNS redirect"
+{% else %}
+		# Bypass DNS interception
+		meta l4proto { tcp, udp } th dport 53 accept comment "Bypass DNS interception"
 {% endif %}
 		# Bypass local packets
 		fib daddr type local accept comment "Bypass local packets"
@@ -217,8 +229,16 @@ table inet ansible_tproxy {
 
 {% endif %}
 {% endif %}
+{% if nft_tproxy_dns_mode == 'tproxy' %}
 		# Reroute DNS
 		meta l4proto { tcp, udp } th dport 53 meta mark set $PROXY_MARK accept comment "Reroute DNS"
+{% elif nft_tproxy_dns_mode == 'redirect' %}
+		# Bypass TPROXY mark so nat output redirects DNS to DNS_PORT
+		meta l4proto { tcp, udp } th dport 53 accept comment "Bypass TPROXY mark for DNS redirect"
+{% else %}
+		# Bypass DNS interception
+		meta l4proto { tcp, udp } th dport 53 accept comment "Bypass DNS interception"
+{% endif %}
 
 		# Bypass NetBIOS
 		udp dport { netbios-ns, netbios-dgm, netbios-ssn, microsoft-ds } accept comment "Bypass NetBIOS"
@@ -247,4 +267,61 @@ table inet ansible_tproxy {
 		# Set PROXY_MARK for other packets
 		meta l4proto { tcp, udp } counter meta mark set $PROXY_MARK comment "Set PROXY_MARK for other packets"
 	}
+{% if nft_tproxy_dns_mode == 'redirect' %}
+{% if nft_tproxy_mode == 'gateway' %}
+
+	chain prerouting_dns {
+		type nat hook prerouting priority dstnat; policy accept;
+
+{% if not _ipv6 %}
+		# Bypass IPv6 traffic when IPv6 interception is disabled
+		meta nfproto ipv6 accept comment "Bypass IPv6 when disabled"
+
+{% endif %}
+		# Local traffic is already handled by output_dns
+		iifname "lo" accept comment "Bypass loopback ingress"
+
+{% if nft_tproxy_reject_cidr4 | default([], true) | length > 0 %}
+		# Do not redirect DNS destined for rejected IPv4 addresses
+		ip daddr @custom_rejected_ip4 accept comment "Do not redirect rejected addresses"
+
+{% endif %}
+{% if _ipv6 and (nft_tproxy_reject_cidr6 | default([], true) | length > 0) %}
+		# Do not redirect DNS destined for rejected IPv6 addresses
+		ip6 daddr @custom_rejected_ip6 accept comment "Do not redirect rejected addresses (IPv6)"
+
+{% endif %}
+		# Redirect LAN DNS queries to the proxy DNS listener
+		meta l4proto { tcp, udp } th dport 53 counter redirect to :$DNS_PORT comment "Redirect LAN DNS to DNS_PORT"
+	}
+{% endif %}
+
+	chain output_dns {
+		type nat hook output priority dstnat; policy accept;
+
+{% if not _ipv6 %}
+		# Bypass IPv6 traffic when IPv6 interception is disabled
+		meta nfproto ipv6 accept comment "Bypass IPv6 when disabled"
+
+{% endif %}
+		# Bypass PROXY user process DNS queries (loop prevention)
+		meta skuid $PROXY_UID meta skgid $PROXY_GID accept comment "Bypass PROXY user process DNS"
+
+		# Bypass marked packets (loop prevention)
+		meta mark $ROUTE_DEFAULT_MARK accept comment "Bypass marked packets"
+
+{% if nft_tproxy_reject_cidr4 | default([], true) | length > 0 %}
+		# Do not redirect DNS destined for rejected IPv4 addresses
+		ip daddr @custom_rejected_ip4 accept comment "Do not redirect rejected addresses"
+
+{% endif %}
+{% if _ipv6 and (nft_tproxy_reject_cidr6 | default([], true) | length > 0) %}
+		# Do not redirect DNS destined for rejected IPv6 addresses
+		ip6 daddr @custom_rejected_ip6 accept comment "Do not redirect rejected addresses (IPv6)"
+
+{% endif %}
+		# Redirect local DNS queries to the proxy DNS listener
+		meta l4proto { tcp, udp } th dport 53 counter redirect to :$DNS_PORT comment "Redirect local DNS to DNS_PORT"
+	}
+{% endif %}
 }

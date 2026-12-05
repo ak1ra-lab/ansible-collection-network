@@ -19,15 +19,35 @@
       nft_tproxy_state must be one of: {{ nft_tproxy_state_available }} (got: {{ nft_tproxy_state }})
     quiet: true
 
+- name: validate nft_tproxy_dns_mode
+  ansible.builtin.assert:
+    that:
+      - nft_tproxy_dns_mode in nft_tproxy_dns_mode_available
+    fail_msg: |
+      nft_tproxy_dns_mode must be one of: {{ nft_tproxy_dns_mode_available }} (got: {{ nft_tproxy_dns_mode }})
+    quiet: true
+
 - name: validate nft_tproxy ports, marks, and exit interfaces
   when: nft_tproxy_state == 'present'
   ansible.builtin.assert:
     that:
+      - nft_tproxy_listen_port is not boolean
       - nft_tproxy_listen_port | int >= 1
       - nft_tproxy_listen_port | int <= 65535
+      - nft_tproxy_route_table is not boolean
       - nft_tproxy_route_table | int >= 1
       - nft_tproxy_route_table | int <= 252
+      - nft_tproxy_fwmark is not boolean
+      - nft_tproxy_bypass_mark is not boolean
       - nft_tproxy_fwmark | int != nft_tproxy_bypass_mark | int
+      - >-
+        nft_tproxy_dns_mode != 'redirect'
+        or (
+          nft_tproxy_dns_port is not boolean
+          and nft_tproxy_dns_port | int >= 1
+          and nft_tproxy_dns_port | int <= 65535
+          and nft_tproxy_dns_port | int != nft_tproxy_listen_port | int
+        )
       - nft_tproxy_interface is string
       - nft_tproxy_interface | trim | length > 0
       - >-
@@ -35,8 +55,32 @@
         or (nft_tproxy_interface6 is string and nft_tproxy_interface6 | trim | length > 0)
     fail_msg: >-
       nft_tproxy_listen_port must be 1..65535, nft_tproxy_route_table must be 1..252,
-      nft_tproxy_fwmark and nft_tproxy_bypass_mark must differ, and nft_tproxy_interface
-      (plus nft_tproxy_interface6 when IPv6 is enabled) must be non-empty.
+      nft_tproxy_fwmark and nft_tproxy_bypass_mark must differ, nft_tproxy_dns_port
+      must be 1..65535 and differ from nft_tproxy_listen_port in redirect mode, and
+      nft_tproxy_interface (plus nft_tproxy_interface6 when IPv6 is enabled) must be non-empty.
+    quiet: true
+
+- name: validate nft_tproxy runtime identity
+  when: nft_tproxy_state == 'present'
+  ansible.builtin.assert:
+    that:
+      - nft_tproxy_user is string
+      - nft_tproxy_group is string
+      - >-
+        (nft_tproxy_user | trim | length > 0
+         and nft_tproxy_user | trim is ansible.builtin.match('^[a-zA-Z_][a-zA-Z0-9_-]*[$]?$'))
+        or (nft_tproxy_user | trim | length == 0
+            and nft_tproxy_uid is not boolean
+            and nft_tproxy_uid | int >= 0)
+      - >-
+        (nft_tproxy_group | trim | length > 0
+         and nft_tproxy_group | trim is ansible.builtin.match('^[a-zA-Z_][a-zA-Z0-9_-]*[$]?$'))
+        or (nft_tproxy_group | trim | length == 0
+            and nft_tproxy_gid is not boolean
+            and nft_tproxy_gid | int >= 0)
+    fail_msg: >-
+      nft_tproxy_user and nft_tproxy_group must be empty or valid POSIX account names;
+      otherwise nft_tproxy_uid and nft_tproxy_gid must be non-negative integers.
     quiet: true
 
 - name: validate nft_tproxy_bypass_cidr4

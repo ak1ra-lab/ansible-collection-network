@@ -77,6 +77,48 @@
     group: root
     mode: "0644"
 
+- name: check that the configured proxy runtime user exists
+  when:
+    - not ansible_check_mode
+    - nft_tproxy_user | trim | length > 0
+  ansible.builtin.getent:
+    database: passwd
+    key: "{{ nft_tproxy_user | trim }}"
+    fail_key: false
+
+- name: assert the configured proxy runtime user exists
+  when:
+    - not ansible_check_mode
+    - nft_tproxy_user | trim | length > 0
+  ansible.builtin.assert:
+    that:
+      - ansible_facts['getent_passwd'][nft_tproxy_user | trim] is not none
+    fail_msg: >-
+      nft_tproxy_user '{{ nft_tproxy_user | trim }}' does not exist on the target host;
+      create the proxy engine user (or apply its role) before ak1ra_lab.network.nft_tproxy.
+    quiet: true
+
+- name: check that the configured proxy runtime group exists
+  when:
+    - not ansible_check_mode
+    - nft_tproxy_group | trim | length > 0
+  ansible.builtin.getent:
+    database: group
+    key: "{{ nft_tproxy_group | trim }}"
+    fail_key: false
+
+- name: assert the configured proxy runtime group exists
+  when:
+    - not ansible_check_mode
+    - nft_tproxy_group | trim | length > 0
+  ansible.builtin.assert:
+    that:
+      - ansible_facts['getent_group'][nft_tproxy_group | trim] is not none
+    fail_msg: >-
+      nft_tproxy_group '{{ nft_tproxy_group | trim }}' does not exist on the target host;
+      create the proxy engine group (or apply its role) before ak1ra_lab.network.nft_tproxy.
+    quiet: true
+
 # Configure nftables fwmark and TPROXY interception rules.
 - name: configure nftables for TPROXY
   ansible.builtin.import_tasks: nftables.yml

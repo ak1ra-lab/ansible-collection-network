@@ -23,19 +23,47 @@ argument_specs:
         default: present
         required: false
       nft_tproxy_listen_port:
-        description: Proxy engine TPROXY inbound port. DNS transparent interception also delivers packets to this port.
+        description: >-
+          Proxy engine TPROXY inbound port. DNS transparent interception also delivers packets to this port when
+          nft_tproxy_dns_mode is tproxy.
         type: int
         default: 7895
         required: false
+      nft_tproxy_dns_mode:
+        description: >-
+          Transparent DNS (tcp/udp port 53) interception strategy: tproxy delivers DNS to nft_tproxy_listen_port,
+          redirect DNATs DNS in nat dstnat chains to nft_tproxy_dns_port, and none bypasses TPROXY for port 53.
+        type: str
+        choices:
+          - tproxy
+          - redirect
+          - none
+        default: tproxy
+        required: false
+      nft_tproxy_dns_port:
+        description: Local DNS listener port targeted when nft_tproxy_dns_mode is redirect.
+        type: int
+        default: 53
+        required: false
       nft_tproxy_uid:
-        description: UID of the proxy engine runtime user. Its packets get the bypass mark.
+        description: Numeric UID of the proxy engine runtime user when nft_tproxy_user is empty. Its packets get the bypass mark.
         type: int
         default: 13
         required: false
       nft_tproxy_gid:
-        description: GID of the proxy engine runtime user.
+        description: Numeric GID of the proxy engine runtime group when nft_tproxy_group is empty.
         type: int
         default: 13
+        required: false
+      nft_tproxy_user:
+        description: Optional runtime username of the proxy engine. When non-empty, overrides nft_tproxy_uid via nftables named skuid matching.
+        type: str
+        default: ''
+        required: false
+      nft_tproxy_group:
+        description: Optional runtime group name of the proxy engine. When non-empty, overrides nft_tproxy_gid via nftables named skgid matching.
+        type: str
+        default: ''
         required: false
       nft_tproxy_route_table:
         description: "Policy routing table number, from 1 to 252."
