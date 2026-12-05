@@ -17,7 +17,7 @@ Manages `systemd-resolved` as the host resolver:
 The role deliberately has **no static-file mode**. Hosts that need to stop
 systemd-resolved and replace `/etc/resolv.conf` with a plain file are served
 by `ak1ra_lab.network.mihomo_client` (mihomo DNS listener) or
-`ak1ra_lab.network.tproxy` (advisory static resolver for a transparent-proxy
+`ak1ra_lab.network.nft_tproxy` (advisory static resolver for a transparent-proxy
 gateway). A host must have exactly one owner of `/etc/resolv.conf`.
 
 ## Requirements
@@ -25,7 +25,7 @@ gateway). A host must have exactly one owner of `/etc/resolv.conf`.
 - systemd-based Debian/Ubuntu host; the role installs the
   `systemd-resolved` package when missing.
 - Root privileges.
-- Do not combine this role with `tproxy_etc_resolv_conf: true` or
+- Do not combine this role with `nft_tproxy_etc_resolv_conf: true` or
   `mihomo_client_dns_manage_resolv_conf: true` unless one side is set to
   `unmanaged`/disabled.
 
@@ -95,7 +95,7 @@ for regular files.
 | --- | --- |
 | Normal cloud-image VM | `ak1ra_lab.network.systemd_resolved` |
 | mihomo TUN gateway | `ak1ra_lab.network.mihomo_client` (stops resolved, writes `127.0.0.1`) |
-| TPROXY gateway | `ak1ra_lab.network.tproxy` (`tproxy_etc_resolv_conf`) |
+| TPROXY gateway | `ak1ra_lab.network.nft_tproxy` (`nft_tproxy_etc_resolv_conf`) |
 
 If `systemd_resolved_resolv_conf_mode: unmanaged` is set, the role only
 manages the resolved drop-in/service and another role may own the file.

@@ -14,7 +14,7 @@ transparent-proxy client, based on the hand-written
   `auto-detect-interface` + `dns-hijack`) captures both local and LAN-forwarded
   traffic, so a LAN client only needs this host as its gateway/DNS - no
   external nftables marking, policy-routing service or
-  `ak1ra_lab.network.tproxy` dependency;
+  `ak1ra_lab.network.nft_tproxy` dependency;
 - provider tiers generate regional selectors and latency-test groups for the host and subscription profiles;
 - DNS stays `redir-host` (real answers) with a static rule-set split:
   `nameserver-policy` sends the direct-routed domain sets to domestic DoH,
@@ -465,5 +465,5 @@ render - remove them manually when no longer needed.
   consumer composition in `ansible-playbooks-services`);
 - `ak1ra_lab.network.mihomo_server` generates the VPS-side listeners and the
   clash-format client nodes consumed through inline provider `payload_files`;
-- `ak1ra_lab.network.tproxy` is the TPROXY plumbing for engines that need it
+- `ak1ra_lab.network.nft_tproxy` is the TPROXY plumbing for engines that need it
   (sing-box, ...) - this role intentionally does not use it.

@@ -59,7 +59,7 @@ it only switches frames (L2).
   that segment, and it may be used in *either* direction:
 
   - **Host proxied, service direct**: the host's default route points at a
-    TPROXY gateway (`ak1ra_lab.network.tproxy`); a hooked service exits
+    TPROXY gateway (`ak1ra_lab.network.nft_tproxy`); a hooked service exits
     **directly** through the segment's real gateway with its own address.
   - **Host direct, service proxied**: the host uses the ordinary default
     route, while the service's leg declares the **TPROXY gateway** of

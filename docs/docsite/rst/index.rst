@@ -28,5 +28,5 @@ examples, and operational notes.
 
    Install the released collection from Ansible Galaxy; see
    :doc:`getting-started`. The generated role pages use the Galaxy FQCN.
-   ``tproxy`` is experimental: the role name is stable, but its contract may
+   ``nft_tproxy`` is experimental: its contract may
    still change until it is promoted.

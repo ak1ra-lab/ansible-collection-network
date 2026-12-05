@@ -76,9 +76,9 @@ plays and the create/destroy loops on that subset. No role runs on every image.
 | `systemd_bridge` | Debian 12, Ubuntu 24.04 | |
 | `systemd_netns` | Debian 12, Ubuntu 24.04 | rootful Podman only |
 | `systemd_resolved` | Debian 12, Ubuntu 24.04 | manages a temporary resolver path |
-| `tproxy` | Debian 12/13 | rootful Podman only (modprobe) |
-| `flow_offload` | Debian 12/13 | rootful Podman only (host flowtable) |
-| `proxy_guard` | Debian 12/13 | |
+| `nft_tproxy` | Debian 12/13 | rootful Podman only (modprobe) |
+| `nft_flow_offload` | Debian 12/13 | rootful Podman only (host flowtable) |
+| `nft_gateway_guard` | Debian 12/13 | |
 | `mihomo_client` | Debian 12/13 | |
 | `mihomo_server` | Debian 12/13 | |
 | `mihomo_server_jls` | Debian 12/13 | |
@@ -103,11 +103,11 @@ from Galaxy.
 ### Container runtime
 
 Rootless Podman works for `cloud_init`, `mihomo_client`, `mihomo_server`,
-`mihomo_server_jls`, `netplan_static`, `proxy_guard`, `systemd_bridge`, and
-`systemd_resolved`. The `flow_offload`, `systemd_netns` and `tproxy` scenarios
-need rootful Podman: `flow_offload` touches the host flowtable offload path,
+`mihomo_server_jls`, `netplan_static`, `nft_gateway_guard`, `systemd_bridge`, and
+`systemd_resolved`. The `nft_flow_offload`, `systemd_netns` and `nft_tproxy` scenarios
+need rootful Podman: `nft_flow_offload` touches the host flowtable offload path,
 `ip netns exec`'s recursive `/sys` bind mount is not permitted inside a
-rootless user namespace, and `tproxy` loads host kernel modules. CI uses
+rootless user namespace, and `nft_tproxy` loads host kernel modules. CI uses
 rootful Podman for the whole suite.
 
 Every container is created privileged (systemd needs the capabilities, and
@@ -126,7 +126,7 @@ Molecule caches scenario state, so a changed `molecule.yml` needs
 
 ### Scenario caveats
 
-The `tproxy` scenario switches off the role's host-only facets, which the
+The `nft_tproxy` scenario switches off the role's host-only facets, which the
 containers cannot carry: the static `/etc/resolv.conf` (a bind-mounted file,
 so the atomic replace of the template module fails) and the `tcp_bbr` /
 `nf_conntrack` sysctl tuning (host-global or not writable from a container
@@ -144,9 +144,9 @@ real network change and the reboot/handback behaviour are VM-level checks,
 not container checks. The `systemd_resolved` scenario manages a temporary
 resolver path because the container's `/etc/resolv.conf` is a bind mount.
 
-The `flow_offload` and `proxy_guard` scenarios deploy the minimal base
+The `nft_flow_offload` and `nft_gateway_guard` scenarios deploy the minimal base
 nftables config (the include glob) that a real host gets from
-`ak1ra_lab.network.tproxy`, so their tables can be asserted live.
+`ak1ra_lab.network.nft_tproxy`, so their tables can be asserted live.
 
 ## Changelog
 

@@ -97,6 +97,17 @@ tiers no longer create their ``所有节点`` catch-all group by default; set
 :doc:`mihomo_client role guide <mihomo_client_role>` migration section for the
 variable-by-variable mapping and the AI/SSH routing changes.
 
+The nftables roles are also renamed under a common ``nft_`` prefix:
+``flow_offload`` becomes ``nft_flow_offload``, ``proxy_guard`` becomes
+``nft_gateway_guard``, and ``tproxy`` becomes ``nft_tproxy``, with matching
+``nft_*`` public variable prefixes. ``nft_gateway_guard`` now deploys
+``/etc/nftables.d/ansible_gateway_guard.nft`` (``table inet ansible_gateway_guard``)
+and does not automatically delete the old ``ansible_proxy_guard.nft`` file; run
+the old ``proxy_guard`` role with ``proxy_guard_state: absent`` before
+upgrading, or remove ``/etc/nftables.d/ansible_proxy_guard.nft`` manually and
+restart ``nftables.service``. ``nft_flow_offload`` and ``nft_tproxy`` keep
+their existing target-host file and table names.
+
 Upgrading from 0.4.0
 --------------------
 

@@ -11,7 +11,8 @@ repository, not in this collection.
 
 The roles fall into four groups:
 
-- Transparent proxy: ``tproxy`` (experimental).
+- Transparent proxy and nftables helpers: ``nft_tproxy`` (experimental),
+  ``nft_flow_offload``, ``nft_gateway_guard``.
 - mihomo: ``mihomo_install``, ``mihomo_client``, ``mihomo_server``.
 - Host networking: ``systemd_bridge``, ``systemd_netns``.
 - Cloud-image network takeover: ``cloud_init``, ``netplan_static``,
@@ -20,17 +21,17 @@ The roles fall into four groups:
 Transparent proxy: TPROXY versus TUN
 ------------------------------------
 
-``tproxy`` is the engine-agnostic plumbing for engines that expose a TPROXY
+``nft_tproxy`` is the engine-agnostic plumbing for engines that expose a TPROXY
 inbound. It owns nftables marking, policy routing (``ip rule`` / ``ip route``),
 sysctl tuning, and kernel module loading. The contract is its variable set:
-``tproxy_listen_port`` (where TPROXY and DNS interception deliver packets),
-``tproxy_uid`` / ``tproxy_gid`` (loop-prevention bypass mark), marks and route
+``nft_tproxy_listen_port`` (where TPROXY and DNS interception deliver packets),
+``nft_tproxy_uid`` / ``nft_tproxy_gid`` (loop-prevention bypass mark), marks and route
 table numbers, interfaces, and kernel-level bypass/reject CIDRs.
 
-``mihomo_client`` deliberately does not consume the ``tproxy`` contract. It
+``mihomo_client`` deliberately does not consume the ``nft_tproxy`` contract. It
 reproduces the mihomo-setup TUN design (``auto-route``, ``auto-redirect``,
 ``auto-detect-interface``, and ``dns-hijack``), which needs no nftables marking
-and no policy-routing service. The ``tproxy`` role remains the plumbing for
+and no policy-routing service. The ``nft_tproxy`` role remains the plumbing for
 engines with a TPROXY inbound, such as sing-box.
 
 mihomo client and server

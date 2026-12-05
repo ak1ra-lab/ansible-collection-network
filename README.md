@@ -13,11 +13,11 @@ Release notes: [CHANGELOG.rst](CHANGELOG.rst)
 The collection covers transparent-proxy plumbing, optional nftables helpers,
 systemd-networkd host networking, and cloud-image network takeover:
 
-- `tproxy` provides engine-agnostic TPROXY marking, policy routing, and
+- `nft_tproxy` provides engine-agnostic TPROXY marking, policy routing, and
   sysctl; `mihomo_client` and `mihomo_server` deploy the mihomo TUN client and
   proxy server, with `mihomo_install` sharing the binary installer.
-- `flow_offload` and `proxy_guard` are independent opt-in nftables roles for
-  forwarded traffic and per-client abuse protection.
+- `nft_flow_offload` and `nft_gateway_guard` are independent opt-in nftables
+  roles for forwarded traffic and per-client abuse protection.
 - `systemd_bridge` owns host-level Linux bridges; `systemd_netns` builds
   per-service network namespaces on top of them.
 - `cloud_init`, `netplan_static`, and `systemd_resolved` take a cloud image
@@ -28,9 +28,9 @@ systemd-networkd host networking, and cloud-image network takeover:
 
 | Role | Purpose |
 | --- | --- |
-| [`tproxy`](roles/tproxy/README.md) | **Experimental.** Engine-agnostic TPROXY plumbing: nftables marks, policy routing, sysctl. |
-| [`flow_offload`](roles/flow_offload/README.md) | nftables flowtable offloading for forwarded traffic. |
-| [`proxy_guard`](roles/proxy_guard/README.md) | Per-client TCP throttle and auto-ban for transparent-proxy gateways. |
+| [`nft_tproxy`](roles/nft_tproxy/README.md) | **Experimental.** Engine-agnostic TPROXY plumbing: nftables marks, policy routing, sysctl. |
+| [`nft_flow_offload`](roles/nft_flow_offload/README.md) | nftables flowtable offloading for forwarded traffic. |
+| [`nft_gateway_guard`](roles/nft_gateway_guard/README.md) | Per-client TCP throttle and auto-ban for Linux gateways. |
 | [`systemd_bridge`](roles/systemd_bridge/README.md) | Declarative host-level Linux bridges through systemd-networkd. |
 | [`systemd_netns`](roles/systemd_netns/README.md) | Bridged network namespaces for per-service egress isolation. |
 | [`cloud_init`](roles/cloud_init/README.md) | cloud-init drop-ins for network ownership, stable SSH host keys, and host identity. |
@@ -103,7 +103,7 @@ releases are limited to compatible fixes.
 - Deprecated role variables and features are documented in the changelog and
   the role reference, and remain available for at least one minor release
   before removal. Before `1.0.0`, removal may happen in a minor release.
-- `tproxy` is experimental: its name is stable, but its contract may change
+- `nft_tproxy` is experimental: its contract may change
   without a deprecation cycle until it is promoted.
 - Raising the minimum ansible-core or Python version is treated as a breaking
   change.
@@ -142,7 +142,7 @@ check used by `just all`. `just all` covers lint, mypy, unit tests,
 ansible-lint, changelog lint, docs lint, and the docs build. `just tox-list`
 shows the standard tox-ansible ansible-core/Python matrix. Molecule runs
 separately with isolated per-scenario containers; rootless Podman covers most
-scenarios and `systemd_netns`/`tproxy` need rootful. See
+scenarios and `nft_flow_offload`/`systemd_netns`/`nft_tproxy` need rootful. See
 [CONTRIBUTING.md](CONTRIBUTING.md) for the full workflow and release
 checklist.
 

@@ -23,7 +23,8 @@ the URL is a fallback, not the normal workflow.
 
 - Roles under `roles/` include `mihomo_install`, `mihomo_client`,
   `mihomo_server`, `systemd_bridge`, `systemd_netns`, `systemd_resolved`,
-  `netplan_static`, `cloud_init`, `tproxy`, `flow_offload`, and `proxy_guard`.
+  `netplan_static`, `cloud_init`, `nft_tproxy`, `nft_flow_offload`, and
+  `nft_gateway_guard`.
 - Custom filters live under `plugins/filter/`; unit tests live in `tests/unit/`.
   Molecule scenarios are flat under `extensions/molecule/`.
 - `network` does not depend on `ak1ra_lab.certificate`; TLS material is an
@@ -62,8 +63,8 @@ must not duplicate variable tables. Plugin docs come from the plugin source
 - Ansible: `just ansible-lint` (production profile) and **tox-ansible**
   (`just tox-list`, `just tox <env>`, `just unit-test`).
 - Molecule: `just molecule-test`, `just molecule-test-one <scenario>`, or
-  `just molecule-syntax`. Rootless Podman covers most; `flow_offload`,
-  `systemd_netns`, and `tproxy` need rootful Podman or Docker.
+  `just molecule-syntax`. Rootless Podman covers most; `nft_flow_offload`,
+  `systemd_netns`, and `nft_tproxy` need rootful Podman or Docker.
 - Docs and changelog: `just docs-lint`, `just docs-build`, and
   `just changelog-lint`, using antsibull-docs/antsibull-changelog.
   `CHANGELOG.rst` is generated and must not be edited by hand.

@@ -5,7 +5,7 @@
 # optional fallback servers, DoT, the search/routing domains and the
 # /etc/resolv.conf symlink mode.  It deliberately has no static-file mode:
 # hosts that need a plain /etc/resolv.conf without systemd-resolved are
-# served by ak1ra_lab.network.tproxy or ak1ra_lab.network.mihomo_client.
+# served by ak1ra_lab.network.nft_tproxy or ak1ra_lab.network.mihomo_client.
 
 # Declarative state:
 #   present - install/configure systemd-resolved and its resolv.conf link

@@ -4,7 +4,7 @@
 # Deploys the mihomo TUN transparent-gateway profile based on the
 # `mihomo-setup` deployment: the TUN inbound (auto-route + auto-redirect +
 # auto-detect-interface + dns-hijack) captures both local and LAN-forwarded
-# traffic, so no nftables/TPROXY plumbing and no `ak1ra_lab.network.tproxy`
+# traffic, so no nftables/TPROXY plumbing and no `ak1ra_lab.network.nft_tproxy`
 # dependency is involved.  LAN clients only need this host as their
 # gateway/DNS (`mihomo_client_mode: gateway` sets `net.ipv4.ip_forward=1` and
 # relaxes rp_filter).
