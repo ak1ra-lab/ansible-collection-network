@@ -77,6 +77,7 @@ plays and the create/destroy loops on that subset. No role runs on every image.
 | `nft_flow_offload` | Debian 12/13 | rootful Podman only (host flowtable) |
 | `nft_gateway_guard` | Debian 12/13 | |
 | `mihomo_client` | Debian 12/13 | |
+| `mihomo_client_tproxy` | Debian 12/13 | rootful Podman only (`nft_tproxy` modprobe) |
 | `mihomo_server` | Debian 12/13 | |
 | `mihomo_server_jls` | Debian 12/13 | |
 
@@ -101,10 +102,12 @@ checkout when it exists and keep Ansible data under the repository's
 
 Rootless Podman works for `cloud_init`, `mihomo_client`, `mihomo_server`,
 `mihomo_server_jls`, `netplan_static`, `nft_gateway_guard`, `systemd_bridge`, and
-`systemd_resolved`. The `nft_flow_offload`, `systemd_netns` and `nft_tproxy` scenarios
-need rootful Podman: `nft_flow_offload` touches the host flowtable offload path,
-`ip netns exec`'s recursive `/sys` bind mount is not permitted inside a
-rootless user namespace, and `nft_tproxy` loads host kernel modules. CI uses
+`systemd_resolved`. The `mihomo_client_tproxy`, `nft_flow_offload`,
+`systemd_netns` and `nft_tproxy` scenarios need rootful Podman:
+`nft_flow_offload` touches the host flowtable offload path, `ip netns exec`'s
+recursive `/sys` bind mount is not permitted inside a rootless user namespace,
+and `nft_tproxy` (including `mihomo_client_tproxy`) loads host kernel modules.
+CI uses
 rootful Podman for the whole suite.
 
 Every container is created privileged (systemd needs the capabilities, and
@@ -129,10 +132,13 @@ so the atomic replace of the template module fails) and the `tcp_bbr` /
 `nf_conntrack` sysctl tuning (host-global or not writable from a container
 network namespace, which would make the idempotence check fail).
 
-The `mihomo_client` scenario switches off
-`mihomo_client_dns_manage_resolv_conf` for the same bind-mount reason; it
-still exercises the systemd-resolved handover (the `prepare` installs and
-starts the service, the role stops/disables it, teardown restores it).
+The `mihomo_client` and `mihomo_client_tproxy` scenarios switch off
+`mihomo_client_dns_manage_resolv_conf` for the same bind-mount reason; both
+still exercise the systemd-resolved handover (the `prepare` installs and
+starts the service, the role stops/disables it, teardown restores it), and
+`mihomo_client_tproxy` additionally composes `nft_tproxy` in `redirect` DNS
+mode with `nft_tproxy_enable_ipv6: false` and tests safe reverse-order
+teardown.
 
 The `netplan_static` scenario sets `netplan_static_apply: false`, validates
 the rendered file with `netplan generate`, and keeps a complementary

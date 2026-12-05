@@ -6,15 +6,23 @@
 > This README keeps purpose, requirements, deployed artifacts,
 > profile behavior, examples, and operational notes.
 
-Deploys [mihomo](https://github.com/MetaCubeX/mihomo) as a TUN
-transparent-proxy client, based on the hand-written
-[mihomo-setup](https://github.com/ak1ra-lab/mihomo-setup) deployment:
+Deploys [mihomo](https://github.com/MetaCubeX/mihomo) as a transparent-proxy
+client in either TUN mode (default, based on the hand-written
+[mihomo-setup](https://github.com/ak1ra-lab/mihomo-setup) deployment) or TPROXY
+mode (composed with `ak1ra_lab.network.nft_tproxy`):
 
-- the TUN inbound (`auto-route` + `strict-route` + `auto-redirect` +
-  `auto-detect-interface` + `dns-hijack`) captures both local and LAN-forwarded
-  traffic, so a LAN client only needs this host as its gateway/DNS - no
-  external nftables marking, policy-routing service or
-  `ak1ra_lab.network.nft_tproxy` dependency;
+- **TUN mode** (`mihomo_client_inbound_mode: tun`, default): the TUN inbound
+  (`auto-route` + `strict-route` + `auto-redirect` + `auto-detect-interface` +
+  `dns-hijack`) captures both local and LAN-forwarded traffic, so a LAN client
+  only needs this host as its gateway/DNS — no external nftables marking,
+  policy-routing service or `ak1ra_lab.network.nft_tproxy` dependency;
+- **TPROXY mode** (`mihomo_client_inbound_mode: tproxy`): omits the `tun` stack
+  and renders `tproxy-port` (`mihomo_client_tproxy_port`, default `7895`) plus
+  `routing-mark` (`mihomo_client_routing_mark`, default `225`) so the consumer
+  playbook can compose it with `ak1ra_lab.network.nft_tproxy`
+  (`nft_tproxy_dns_mode: redirect`, `nft_tproxy_user: mihomo`,
+  `nft_tproxy_group: mihomo`) and optional `nft_flow_offload` /
+  `nft_gateway_guard` tables; GUI subscription renders keep the TUN shape;
 - provider tiers generate regional selectors and latency-test groups for the host and subscription profiles;
 - DNS stays `redir-host` (real answers) with a static rule-set split:
   `nameserver-policy` sends the direct-routed domain sets to domestic DoH,
@@ -40,20 +48,25 @@ group_vars).
 
 ## Requirements
 
-- A systemd-based Linux host with a writable `/dev/net/tun` and the `tun`
-  kernel module (loaded at boot through the role's `modules-load.d` entry);
-  the mihomo binary is deployed by `ak1ra_lab.network.mihomo_install`
-  (systemd Linux, static `.gz` archive).  The default TUN `auto-redirect`
-  needs kernel nftables support (Debian/Ubuntu stock kernels have it;
-  kernels without it need `DISABLE_NFTABLES=true` plus `iptables`, set
-  through a unit drop-in).
+- A systemd-based Linux host. In `tun` mode, `/dev/net/tun` and the `tun`
+  kernel module (loaded at boot through the role's `modules-load.d` entry) are
+  required, and the default TUN `auto-redirect` needs kernel nftables support
+  (Debian/Ubuntu stock kernels have it; kernels without it need
+  `DISABLE_NFTABLES=true` plus `iptables`, set through a unit drop-in). In
+  `tproxy` mode, no TUN device is opened; pair the role with
+  `ak1ra_lab.network.nft_tproxy` in the consumer playbook. The mihomo binary is
+  deployed by `ak1ra_lab.network.mihomo_install` (systemd Linux, static `.gz`
+  archive).
 - A host resolver that can be freed for `dns.listen`: on Debian/Ubuntu
   cloud images the role stops/disables systemd-resolved and takes over
-  `/etc/resolv.conf` (see [DNS](#dns)).
+  `/etc/resolv.conf` (see [DNS](#dns)). When composed with `nft_tproxy`, set
+  `nft_tproxy_etc_resolv_conf: false` so this role stays the sole owner of
+  `/etc/resolv.conf`.
 - For gateway mode the host must be the LAN's gateway (or be advertised as
-  one); the role only sets `net.ipv4.ip_forward=1` and
-  `net.ipv4.conf.all.rp_filter=0`.  Switching back to local mode removes the
-  drop-in, but the runtime sysctl values stay in effect until reboot.
+  one). In `tun` mode the role sets `net.ipv4.ip_forward=1` and
+  `net.ipv4.conf.all.rp_filter=0`; switching back to `local` or `tproxy` mode
+  removes the drop-in (`nft_tproxy` owns forwarding sysctls in TPROXY
+  deployments), though runtime sysctl values persist until reboot.
 - Control node: `ak1ra_lab.general` (>= 0.4.0) for `github_releases_info`;
   Galaxy resolves it from the collection dependencies.
 
@@ -65,10 +78,10 @@ group_vars).
 | `/etc/mihomo/config.yaml` | the rendered profile (`mihomo_client_config_template`) |
 | `/etc/mihomo/providers/` | airport subscription caches (role-created directory, contents user-managed) |
 | `/etc/mihomo/BundleMRS.7z` | rule-set bundle, deployed only in bundle mode (release download or explicit `*_src` file/URL) |
-| `/etc/systemd/system/mihomo.service` | service unit (`ExecStartPre` config test, capabilities for TUN + :53) |
+| `/etc/systemd/system/mihomo.service` | service unit (`ExecStartPre` config test, capabilities for TUN/TPROXY + :53) |
 | `/etc/resolv.conf` | static `nameserver 127.0.0.1` while deployed (`mihomo_client_dns_manage_resolv_conf`); teardown restores the distro stub symlink |
-| `/etc/modules-load.d/ansible-mihomo-client.conf` | `tun` module at boot |
-| `/etc/sysctl.d/90-ansible-mihomo-client-gateway.conf` | `ip_forward` / `rp_filter` (gateway mode only) |
+| `/etc/modules-load.d/ansible-mihomo-client.conf` | `tun` module at boot (`tun` inbound mode only; removed in `tproxy` mode) |
+| `/etc/sysctl.d/90-ansible-mihomo-client-gateway.conf` | `ip_forward` / `rp_filter` (`tun` gateway mode only; removed in `local` or `tproxy` mode) |
 | `<local artifacts dir>/<host>.config.yml` | optional controller-local profile mirror (`mihomo_client_local_artifacts_dir`) |
 | `<local artifacts dir>/<host>.subscription.yml` | optional GUI subscription render, written to the same directory when a rule-provider base URL is set |
 | `inventory/host_vars/<host>/mihomo_client.yml` (or the configured `mihomo_client_host_vars_file`) | generated Clash API secret (0600, auto-loaded on later runs; only written when the secret was generated) |
@@ -86,8 +99,9 @@ the Clash API secret (persisted to host_vars only when generated) when it was
 not provided, renders the provider and group configuration, optionally
 renders the GUI subscription profile on the controller, frees the resolver
 port (`systemd-resolved`) and takes over `/etc/resolv.conf` before the service
-starts, persists the `tun` module, applies (or removes) the gateway sysctl
-drop-in, then validates the config with `mihomo -t -d /etc/mihomo` before
+starts, persists the `tun` module and gateway sysctl drop-in in `tun` mode (or
+removes them when switching to `tproxy` or `local`), then validates the config
+with `mihomo -t -d /etc/mihomo` before
 enabling and starting the service.  The service unit runs the same config
 test as `ExecStartPre`, and `Restart=on-failure` recovers from a crashed
 engine.
@@ -403,8 +417,9 @@ when changing lower-level TUN, sniffer, or core DNS architecture.
 
 ## Example playbook
 
-The operational composition lives in `ansible-playbooks-services`
-(`mihomo_client.yml`), which installs the binary first and then applies this
+The operational compositions live in `ansible-playbooks-services`
+(`playbooks/mihomo_client.yml` for TUN and `playbooks/mihomo_client_tproxy.yml`
+for TPROXY + `nft_tproxy`), which install the binary first and then apply this
 role:
 `https://github.com/ak1ra-lab/ansible-playbooks-services`.
 
@@ -440,7 +455,57 @@ Applying the roles directly (install first, as that composition does):
           - force-via-proxy.example
 ```
 
+For TPROXY mode paired with `ak1ra_lab.network.nft_tproxy`, apply
+`mihomo_client` and flush handlers before activating `nft_tproxy` (so
+`mihomo.service` is listening on `:7895` and `:53` before policy routing and
+NAT DNS redirection load), and explicitly set `nft_tproxy_etc_resolv_conf: false`
+and `nft_tproxy_enable_ipv6: false` (because `mihomo_client` manages
+`/etc/resolv.conf` and currently renders an IPv4-only profile):
+
+```yaml
+- name: mihomo TPROXY transparent gateway
+  hosts: tproxy-gateway-01
+  become: true
+  gather_facts: true
+  tasks:
+    - name: install mihomo binary
+      ansible.builtin.import_role:
+        name: ak1ra_lab.network.mihomo_install
+      vars:
+        mihomo_install_restart_handler: systemctl restart mihomo.service
+
+    - name: deploy mihomo_client in TPROXY mode
+      ansible.builtin.import_role:
+        name: ak1ra_lab.network.mihomo_client
+      vars:
+        mihomo_client_inbound_mode: tproxy
+        mihomo_client_mode: gateway
+
+    - name: start mihomo before activating TPROXY routing
+      ansible.builtin.meta: flush_handlers
+
+    - name: apply nft_tproxy plumbing
+      ansible.builtin.import_role:
+        name: ak1ra_lab.network.nft_tproxy
+      vars:
+        nft_tproxy_mode: gateway
+        nft_tproxy_listen_port: 7895
+        nft_tproxy_bypass_mark: 225
+        nft_tproxy_user: mihomo
+        nft_tproxy_group: mihomo
+        nft_tproxy_dns_mode: redirect
+        nft_tproxy_dns_port: 53
+        nft_tproxy_etc_resolv_conf: false
+        nft_tproxy_enable_ipv6: false
+```
+
 ## Declarative teardown: `mihomo_client_state: absent`
+
+When tearing down a TPROXY composition, always remove `nft_tproxy` (with a
+handler flush so policy routing and `nat dstnat` DNS redirection are cleared)
+**before** running `mihomo_client` with `mihomo_client_state: absent`;
+stopping `mihomo.service` first leaves redirected traffic and `:53` DNS
+blackholed until nftables reloads.
 
 Removed: the profile, the unit, the
 `tun` modules-load entry and the gateway sysctl drop-in (the runtime sysctl
@@ -465,5 +530,8 @@ render - remove them manually when no longer needed.
   consumer composition in `ansible-playbooks-services`);
 - `ak1ra_lab.network.mihomo_server` generates the VPS-side listeners and the
   clash-format client nodes consumed through inline provider `payload_files`;
-- `ak1ra_lab.network.nft_tproxy` is the TPROXY plumbing for engines that need it
-  (sing-box, ...) - this role intentionally does not use it.
+- `ak1ra_lab.network.nft_tproxy` provides the nftables TPROXY marking,
+  policy routing, and `redirect` DNS interception when running with
+  `mihomo_client_inbound_mode: tproxy` (applied after `mihomo_client` and a
+  handler flush in the consumer playbook, e.g.
+  `playbooks/mihomo_client_tproxy.yml`).

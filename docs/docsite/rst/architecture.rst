@@ -24,15 +24,27 @@ Transparent proxy: TPROXY versus TUN
 ``nft_tproxy`` is the engine-agnostic plumbing for engines that expose a TPROXY
 inbound. It owns nftables marking, policy routing (``ip rule`` / ``ip route``),
 sysctl tuning, and kernel module loading. The contract is its variable set:
-``nft_tproxy_listen_port`` (where TPROXY and DNS interception deliver packets),
-``nft_tproxy_uid`` / ``nft_tproxy_gid`` (loop-prevention bypass mark), marks and route
-table numbers, interfaces, and kernel-level bypass/reject CIDRs.
+``nft_tproxy_listen_port`` (TPROXY inbound), ``nft_tproxy_dns_mode`` /
+``nft_tproxy_dns_port`` (``tproxy`` delivery for engines like sing-box
+``hijack-dns``, ``redirect`` in ``nat dstnat`` for standalone DNS listeners
+like mihomo, or ``none``), ``nft_tproxy_user`` / ``nft_tproxy_group`` (or
+numeric ``nft_tproxy_uid`` / ``nft_tproxy_gid`` for loop-prevention bypass
+marking), marks and route table numbers, interfaces, and kernel-level
+bypass/reject CIDRs.
 
-``mihomo_client`` deliberately does not consume the ``nft_tproxy`` contract. It
-reproduces the mihomo-setup TUN design (``auto-route``, ``auto-redirect``,
-``auto-detect-interface``, and ``dns-hijack``), which needs no nftables marking
-and no policy-routing service. The ``nft_tproxy`` role remains the plumbing for
-engines with a TPROXY inbound, such as sing-box.
+``mihomo_client`` supports both transparent-proxy transports without calling
+``nft_tproxy`` directly:
+
+- ``mihomo_client_inbound_mode: tun`` (default) reproduces the mihomo-setup TUN
+  design (``auto-route``, ``auto-redirect``, ``auto-detect-interface``, and
+  ``dns-hijack``), needing no external nftables marking or policy-routing
+  service.
+- ``mihomo_client_inbound_mode: tproxy`` renders ``tproxy-port`` and
+  ``routing-mark`` without a TUN device, letting a consumer playbook compose
+  ``mihomo_install``, ``mihomo_client``, ``nft_tproxy`` (with
+  ``nft_tproxy_dns_mode: redirect``), and optional ``nft_flow_offload`` /
+  ``nft_gateway_guard`` tables while keeping GUI subscription profiles on the
+  TUN shape.
 
 mihomo client and server
 ------------------------

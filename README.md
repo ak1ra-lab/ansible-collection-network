@@ -14,8 +14,8 @@ The collection covers transparent-proxy plumbing, optional nftables helpers,
 systemd-networkd host networking, and cloud-image network takeover:
 
 - `nft_tproxy` provides engine-agnostic TPROXY marking, policy routing, and
-  sysctl; `mihomo_client` and `mihomo_server` deploy the mihomo TUN client and
-  proxy server, with `mihomo_install` sharing the binary installer.
+  sysctl; `mihomo_client` and `mihomo_server` deploy the mihomo client (TUN or
+  TPROXY) and proxy server, with `mihomo_install` sharing the binary installer.
 - `nft_flow_offload` and `nft_gateway_guard` are independent opt-in nftables
   roles for forwarded traffic and per-client abuse protection.
 - `systemd_bridge` owns host-level Linux bridges; `systemd_netns` builds
@@ -37,7 +37,7 @@ systemd-networkd host networking, and cloud-image network takeover:
 | [`netplan_static`](roles/netplan_static/README.md) | Captures the live IPv4 state into a static netplan file and takes over from cloud-init. |
 | [`systemd_resolved`](roles/systemd_resolved/README.md) | systemd-resolved host resolver and `/etc/resolv.conf` mode management. |
 | [`mihomo_install`](roles/mihomo_install/README.md) | Static mihomo binary installer from GitHub releases. |
-| [`mihomo_client`](roles/mihomo_client/README.md) | mihomo TUN transparent-proxy client. |
+| [`mihomo_client`](roles/mihomo_client/README.md) | mihomo TUN or TPROXY transparent-proxy client. |
 | [`mihomo_server`](roles/mihomo_server/README.md) | mihomo proxy server with generated client artifacts. |
 
 The role argument specs (`roles/<role>/meta/argument_specs.yml`) are the
@@ -146,7 +146,7 @@ check used by `just all`. `just all` covers lint, mypy, unit tests,
 ansible-lint, changelog lint, docs lint, and the docs build. `just tox-list`
 shows the standard tox-ansible ansible-core/Python matrix. Molecule runs
 separately with isolated per-scenario containers; rootless Podman covers most
-scenarios and `nft_flow_offload`/`systemd_netns`/`nft_tproxy` need rootful. See
+scenarios and `mihomo_client_tproxy`/`nft_flow_offload`/`systemd_netns`/`nft_tproxy` need rootful. See
 [CONTRIBUTING.md](CONTRIBUTING.md) for the full workflow and release
 checklist.
 

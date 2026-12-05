@@ -63,8 +63,9 @@ must not duplicate variable tables. Plugin docs come from the plugin source
 - Ansible: `just ansible-lint` (production profile) and **tox-ansible**
   (`just tox-list`, `just tox <env>`, `just unit-test`).
 - Molecule: `just molecule-test`, `just molecule-test-one <scenario>`, or
-  `just molecule-syntax`. Rootless Podman covers most; `nft_flow_offload`,
-  `systemd_netns`, and `nft_tproxy` need rootful Podman or Docker.
+  `just molecule-syntax`. Rootless Podman covers most; `mihomo_client_tproxy`,
+  `nft_flow_offload`, `systemd_netns`, and `nft_tproxy` need rootful Podman or
+  Docker.
 - Docs and changelog: `just docs-lint`, `just docs-build`, and
   `just changelog-lint`, using antsibull-docs/antsibull-changelog.
   `CHANGELOG.rst` is generated and must not be edited by hand.

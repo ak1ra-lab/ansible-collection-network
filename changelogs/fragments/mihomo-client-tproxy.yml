@@ -1,0 +1,16 @@
+---
+minor_changes:
+  - >-
+    The ``mihomo_client`` role adds ``mihomo_client_inbound_mode: tproxy``
+    alongside ``mihomo_client_tproxy_port`` (default ``7895``) and
+    ``mihomo_client_routing_mark`` (default ``225``). In ``tproxy`` mode the
+    managed host profile renders ``tproxy-port`` and ``routing-mark`` without
+    a TUN device and skips the TUN kernel module and gateway sysctl drop-ins
+    so the role can be composed with ``ak1ra_lab.network.nft_tproxy``, while
+    controller-local GUI subscription profiles keep the TUN layout.
+  - >-
+    The ``nft_tproxy`` role adds optional named runtime identity matching via
+    ``nft_tproxy_user`` and ``nft_tproxy_group``, configurable DNS interception
+    through ``nft_tproxy_dns_mode`` (``tproxy``, ``redirect``, or ``none``)
+    and ``nft_tproxy_dns_port`` (default ``53``) for standalone DNS listeners
+    such as Mihomo, and sets ``net.ipv4.conf.all.rp_filter=0`` in gateway mode.
