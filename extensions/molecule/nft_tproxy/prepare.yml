@@ -1,8 +1,8 @@
 ---
-# tproxy scenario - one-time container preparation.
+# nft_tproxy scenario - one-time container preparation.
 #
 # The shared preparation brings up udev (systemd-networkd needs it; see
-# shared/prepare.yml); this scenario adds what the tproxy role needs from its
+# shared/prepare.yml); this scenario adds what the nft_tproxy role needs from its
 # containers:
 #   - the host kernel module tree, so the role's modprobe calls reach the
 #     host kernel (bind-mounted read-only; see the inventory's
@@ -12,7 +12,7 @@
 - name: run the shared container preparation
   import_playbook: ../shared/prepare.yml
 
-- name: prepare the tproxy kernel-module access
+- name: prepare the nft_tproxy kernel-module access
   hosts: all
   gather_facts: true
   tasks:
@@ -20,22 +20,22 @@
       ansible.builtin.package:
         name: kmod
         state: present
-      register: _tproxy_kmod
+      register: _nft_tproxy_kmod
       # The package download is the last network access in the run; retry a
       # transient resolver failure rather than losing the whole sequence.
-      until: _tproxy_kmod is not ansible.builtin.failed
+      until: _nft_tproxy_kmod is not ansible.builtin.failed
       retries: 3
       delay: 5
 
     - name: check the container sees the host kernel module tree
       ansible.builtin.stat:
         path: "/lib/modules/{{ ansible_facts['kernel'] }}"
-      register: _tproxy_module_tree
+      register: _nft_tproxy_module_tree
 
     - name: assert the kernel module tree is bind-mounted into the container
       ansible.builtin.assert:
         that:
-          - _tproxy_module_tree.stat.isdir | default(false)
+          - _nft_tproxy_module_tree.stat.isdir | default(false)
         fail_msg: >-
           /lib/modules/{{ ansible_facts['kernel'] }} is not visible in the
           container; recreate the scenario containers (`molecule create`) so

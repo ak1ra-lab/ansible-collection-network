@@ -1,3 +1,0 @@
----
-# flow_offload scenario - exercises the opt-in flowtable offload role on the
-# scenario containers; inherits the base config.
