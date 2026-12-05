@@ -1,0 +1,39 @@
+---
+# mihomo_client_tproxy scenario - reset the scenario containers and controller
+# staging artifacts.
+
+- name: "tear down the mihomo TPROXY client stack (absent)"
+  hosts: all
+  gather_facts: false
+  ignore_unreachable: true
+  tasks:
+    - name: tear down the nft_tproxy plumbing before stopping mihomo
+      ansible.builtin.include_role:
+        name: ak1ra_lab.network.nft_tproxy
+      vars:
+        nft_tproxy_state: absent
+
+    - name: flush nft_tproxy handlers before stopping mihomo
+      ansible.builtin.meta: flush_handlers
+
+    - name: tear down the mihomo client
+      ansible.builtin.include_role:
+        name: ak1ra_lab.network.mihomo_client
+      vars:
+        mihomo_client_state: absent
+        mihomo_client_dns_manage_resolv_conf: false
+
+- name: clean up controller-local scenario artifacts
+  hosts: localhost
+  gather_facts: false
+  connection: local
+  tasks:
+    - name: remove temporary artifact and generated host_vars directories
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - /tmp/molecule-mihomo-client-tproxy
+        - "{{ playbook_dir }}/host_vars"
+      loop_control:
+        label: "{{ item }}"

@@ -1,0 +1,63 @@
+---
+# mihomo_client_tproxy scenario - one-time container preparation.
+#
+# Installs the runtime and verification packages required by mihomo_client
+# (systemd-resolved takeover, curl, iproute2) and nft_tproxy (kmod, nftables,
+# host kernel module tree visibility).
+
+- name: run the shared container preparation
+  import_playbook: ../shared/prepare.yml
+
+- name: prepare the mihomo client and nft_tproxy prerequisites
+  hosts: all
+  gather_facts: true
+  tasks:
+    - name: ensure required packages are installed
+      ansible.builtin.package:
+        name:
+          - iproute2
+          - curl
+          - nftables
+          - kmod
+          - systemd-resolved
+        state: present
+      register: _mihomo_client_tproxy_pkg
+      until: _mihomo_client_tproxy_pkg is not ansible.builtin.failed
+      retries: 3
+      delay: 5
+
+    - name: enable and start systemd-resolved (stub listener on 127.0.0.53:53)
+      ansible.builtin.systemd_service:
+        name: systemd-resolved.service
+        state: started
+        enabled: true
+
+    - name: collect the systemd-resolved state
+      ansible.builtin.command:
+        argv: [/usr/bin/systemctl, is-active, systemd-resolved.service]
+      changed_when: false
+      register: _mihomo_client_tproxy_resolved_state
+
+    - name: assert systemd-resolved is running in the container
+      ansible.builtin.assert:
+        that:
+          - _mihomo_client_tproxy_resolved_state.stdout == 'active'
+        fail_msg: >-
+          systemd-resolved must be active for the :53 takeover scenario,
+          got: {{ _mihomo_client_tproxy_resolved_state.stdout }}
+        quiet: true
+
+    - name: check the container sees the host kernel module tree
+      ansible.builtin.stat:
+        path: "/lib/modules/{{ ansible_facts['kernel'] }}"
+      register: _mihomo_client_tproxy_module_tree
+
+    - name: assert the kernel module tree is bind-mounted into the container
+      ansible.builtin.assert:
+        that:
+          - _mihomo_client_tproxy_module_tree.stat.isdir | default(false)
+        fail_msg: >-
+          /lib/modules/{{ ansible_facts['kernel'] }} is not visible in the
+          container; recreate the scenario containers (`molecule create`) so
+          the inventory's container_volumes are applied.
+        quiet: true

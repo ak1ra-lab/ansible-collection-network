@@ -1,0 +1,117 @@
+---
+# mihomo_client_tproxy scenario - assert teardown removed both mihomo_client
+# and nft_tproxy managed artifacts and restored systemd-resolved.
+
+- name: verify the mihomo_client_tproxy teardown
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: collect the teardown state of managed artifacts
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop:
+        - /etc/mihomo/config.yaml
+        - /etc/systemd/system/mihomo.service
+        - /etc/modules-load.d/ansible-mihomo-client.conf
+        - /etc/sysctl.d/90-ansible-mihomo-client-gateway.conf
+        - /etc/iproute2/rt_tables.d/ansible_tproxy.conf
+        - /etc/nftables.d/ansible_tproxy.nft
+        - /etc/systemd/system/ansible-tproxy-routing.service
+        - /etc/sysctl.d/90-ansible-tproxy-ip_forward.conf
+        - /etc/modules-load.d/nft_chain_nat.conf
+        - /etc/modules-load.d/nft_redir.conf
+      register: _mihomo_client_tproxy_artifacts_after
+      loop_control:
+        label: "{{ item }}"
+
+    - name: assert no managed artifact remains
+      ansible.builtin.assert:
+        that:
+          - _mihomo_client_tproxy_artifacts_after.results | selectattr('stat.exists') | list | length == 0
+        fail_msg: >-
+          leftover mihomo_client_tproxy artifacts:
+          {{ _mihomo_client_tproxy_artifacts_after.results | selectattr('stat.exists') | map(attribute='item') | list }}
+        quiet: true
+
+    - name: collect the remaining nftables tables
+      ansible.builtin.command:
+        argv: [/usr/sbin/nft, list, tables]
+      changed_when: false
+      register: _mihomo_client_tproxy_tables_after
+
+    - name: assert the ansible_tproxy table is gone
+      ansible.builtin.assert:
+        that:
+          - _mihomo_client_tproxy_tables_after.stdout is not ansible.builtin.search('ansible_tproxy')
+        fail_msg: >-
+          ansible_tproxy table must be gone, got:
+          {{ _mihomo_client_tproxy_tables_after.stdout }}
+        quiet: true
+
+    - name: collect stopped service states after teardown
+      ansible.builtin.command:
+        argv: [/usr/bin/systemctl, is-active, "{{ item }}"]
+      changed_when: false
+      failed_when: false
+      register: _mihomo_client_tproxy_services_after
+      loop:
+        - mihomo.service
+        - ansible-tproxy-routing.service
+      loop_control:
+        label: "{{ item }}"
+
+    - name: assert mihomo and routing services are stopped
+      ansible.builtin.assert:
+        that:
+          - item.stdout != 'active'
+        fail_msg: "{{ item.item }} must not be active after teardown, got: {{ item.stdout }}"
+        quiet: true
+      loop: "{{ _mihomo_client_tproxy_services_after.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+
+    - name: collect the remaining IPv4 policy routing rules
+      ansible.builtin.command:
+        argv: [/usr/bin/ip, -4, rule, show]
+      changed_when: false
+      register: _mihomo_client_tproxy_ip_rules_after
+
+    - name: assert the fwmark policy routing rule is gone
+      ansible.builtin.assert:
+        that:
+          - _mihomo_client_tproxy_ip_rules_after.stdout is not ansible.builtin.search('lookup ansible_tproxy')
+          - _mihomo_client_tproxy_ip_rules_after.stdout is not ansible.builtin.search('lookup 224')
+        fail_msg: >-
+          policy routing rules must be gone after teardown, got:
+          {{ _mihomo_client_tproxy_ip_rules_after.stdout }}
+        quiet: true
+
+    - name: collect the remaining tproxy route table
+      ansible.builtin.command:
+        argv: [/usr/bin/ip, -4, route, show, table, "224"]
+      changed_when: false
+      register: _mihomo_client_tproxy_route_table_after
+
+    - name: assert the local default route is gone
+      ansible.builtin.assert:
+        that:
+          - _mihomo_client_tproxy_route_table_after.stdout | trim == ''
+        fail_msg: >-
+          table 224 local route must be gone after teardown, got:
+          {{ _mihomo_client_tproxy_route_table_after.stdout }}
+        quiet: true
+
+    - name: collect systemd-resolved state after teardown
+      ansible.builtin.command:
+        argv: [/usr/bin/systemctl, is-active, systemd-resolved.service]
+      changed_when: false
+      register: _mihomo_client_tproxy_resolved_after
+
+    - name: assert systemd-resolved is active again
+      ansible.builtin.assert:
+        that:
+          - _mihomo_client_tproxy_resolved_after.stdout == 'active'
+        fail_msg: >-
+          systemd-resolved must be restored after teardown, got:
+          {{ _mihomo_client_tproxy_resolved_after.stdout }}
+        quiet: true

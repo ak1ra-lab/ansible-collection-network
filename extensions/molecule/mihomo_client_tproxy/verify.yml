@@ -1,0 +1,249 @@
+---
+# mihomo_client_tproxy scenario - assert the converged TPROXY stack:
+# mihomo listens on :7895 (TPROXY) and :53 (DNS) with no TUN device, and
+# nft_tproxy loads the redirect DNS chains and policy routing rules.
+
+- name: verify the converged mihomo_client_tproxy state
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: collect service activity states
+      ansible.builtin.command:
+        argv: [/usr/bin/systemctl, is-active, "{{ item }}"]
+      changed_when: false
+      register: _mihomo_client_tproxy_services
+      loop:
+        - mihomo.service
+        - nftables.service
+        - ansible-tproxy-routing.service
+      loop_control:
+        label: "{{ item }}"
+
+    - name: assert the stack services are active
+      ansible.builtin.assert:
+        that:
+          - item.stdout == 'active'
+        fail_msg: "{{ item.item }} must be active, got: {{ item.stdout }}"
+        quiet: true
+      loop: "{{ _mihomo_client_tproxy_services.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+
+    - name: collect the systemd-resolved state after the takeover
+      ansible.builtin.command:
+        argv: [/usr/bin/systemctl, is-active, systemd-resolved.service]
+      changed_when: false
+      failed_when: false
+      register: _mihomo_client_tproxy_resolved_active
+
+    - name: assert systemd-resolved is stopped
+      ansible.builtin.assert:
+        that:
+          - _mihomo_client_tproxy_resolved_active.stdout != 'active'
+        fail_msg: >-
+          systemd-resolved must be stopped before mihomo binds :53,
+          got: {{ _mihomo_client_tproxy_resolved_active.stdout }}
+        quiet: true
+
+    - name: check that the mihomo0 TUN device is absent
+      ansible.builtin.command:
+        argv: [/usr/bin/ip, -br, link, show, mihomo0]
+      changed_when: false
+      failed_when: false
+      register: _mihomo_client_tproxy_tun_link
+
+    - name: assert no mihomo0 TUN device exists
+      ansible.builtin.assert:
+        that:
+          - _mihomo_client_tproxy_tun_link.rc != 0
+        fail_msg: >-
+          mihomo0 TUN device must not exist in TPROXY mode, got:
+          {{ _mihomo_client_tproxy_tun_link.stdout }}
+        quiet: true
+
+    - name: collect listening sockets
+      ansible.builtin.command:
+        argv: [/usr/bin/ss, -luntp]
+      changed_when: false
+      register: _mihomo_client_tproxy_sockets
+
+    - name: assert mihomo listens on both DNS :53 and TPROXY :7895
+      ansible.builtin.assert:
+        that:
+          - _mihomo_client_tproxy_sockets.stdout is ansible.builtin.search('(\*|0\.0\.0\.0):53\s.*mihomo')
+          - _mihomo_client_tproxy_sockets.stdout is ansible.builtin.search('(\[::\]|\*|0\.0\.0\.0):7895\s.*mihomo')
+        fail_msg: >-
+          mihomo must listen on :53 and :7895, got:
+          {{ _mihomo_client_tproxy_sockets.stdout }}
+        quiet: true
+
+    - name: read the generated mihomo profile
+      ansible.builtin.slurp:
+        src: /etc/mihomo/config.yaml
+      register: _mihomo_client_tproxy_profile
+
+    - name: parse the generated mihomo profile
+      ansible.builtin.set_fact:
+        _mihomo_client_tproxy_profile_data: >-
+          {{ _mihomo_client_tproxy_profile.content | ansible.builtin.b64decode | ansible.builtin.from_yaml }}
+
+    - name: assert the generated profile is configured for TPROXY
+      ansible.builtin.assert:
+        that:
+          - _mihomo_client_tproxy_profile_data['tproxy-port'] == 7895
+          - _mihomo_client_tproxy_profile_data['routing-mark'] == 225
+          - "'tun' not in _mihomo_client_tproxy_profile_data"
+          - _mihomo_client_tproxy_profile_data['dns']['listen'] == '0.0.0.0:53'
+        fail_msg: >-
+          unexpected TPROXY profile configuration:
+          {{ _mihomo_client_tproxy_profile_data | ansible.builtin.to_json }}
+        quiet: true
+
+    - name: collect all loaded nftables tables
+      ansible.builtin.command:
+        argv: [/usr/sbin/nft, list, tables]
+      changed_when: false
+      register: _mihomo_client_tproxy_tables
+
+    - name: assert ansible_tproxy is loaded and auto-redirect table inet mihomo is absent
+      ansible.builtin.assert:
+        that:
+          - _mihomo_client_tproxy_tables.stdout is ansible.builtin.search('table inet ansible_tproxy')
+          - _mihomo_client_tproxy_tables.stdout is not ansible.builtin.search('table inet mihomo')
+        fail_msg: >-
+          expected table inet ansible_tproxy without table inet mihomo, got:
+          {{ _mihomo_client_tproxy_tables.stdout }}
+        quiet: true
+
+    - name: collect the loaded ansible_tproxy table
+      ansible.builtin.command:
+        argv: [/usr/sbin/nft, list, table, inet, ansible_tproxy]
+      changed_when: false
+      register: _mihomo_client_tproxy_nft
+
+    - name: read the rendered ansible_tproxy ruleset
+      ansible.builtin.slurp:
+        src: /etc/nftables.d/ansible_tproxy.nft
+      register: _mihomo_client_tproxy_nft_file
+
+    - name: assert nft_tproxy renders redirect DNS chains and named identity matching
+      ansible.builtin.assert:
+        that:
+          - _mihomo_client_tproxy_nft.stdout is ansible.builtin.search('chain prerouting_tproxy')
+          - _mihomo_client_tproxy_nft.stdout is ansible.builtin.search('chain output_tproxy')
+          - _mihomo_client_tproxy_nft.stdout is ansible.builtin.search('chain prerouting_dns')
+          - _mihomo_client_tproxy_nft.stdout is ansible.builtin.search('chain output_dns')
+          - _mihomo_client_tproxy_nft.stdout is ansible.builtin.search('tproxy to :7895')
+          - _mihomo_client_tproxy_nft.stdout is ansible.builtin.search('redirect to :53')
+          - _mihomo_client_tproxy_nft.stdout is ansible.builtin.search('meta skuid')
+          - _mihomo_client_tproxy_nft.stdout is ansible.builtin.search('meta skgid')
+          - _mihomo_client_tproxy_nft.stdout is ansible.builtin.search('0x0*e1')
+          - >-
+            'define PROXY_UID = "mihomo"'
+            in (_mihomo_client_tproxy_nft_file.content | ansible.builtin.b64decode)
+          - >-
+            'define PROXY_GID = "mihomo"'
+            in (_mihomo_client_tproxy_nft_file.content | ansible.builtin.b64decode)
+          - >-
+            'define ROUTE_DEFAULT_MARK = 0xe1'
+            in (_mihomo_client_tproxy_nft_file.content | ansible.builtin.b64decode)
+        fail_msg: >-
+          unexpected ansible_tproxy ruleset: {{ _mihomo_client_tproxy_nft.stdout }}
+        quiet: true
+
+    - name: collect IPv4 policy routing rules
+      ansible.builtin.command:
+        argv: [/usr/bin/ip, -4, rule, show]
+      changed_when: false
+      register: _mihomo_client_tproxy_ip_rules
+
+    - name: assert the fwmark policy rule is installed
+      ansible.builtin.assert:
+        that:
+          - _mihomo_client_tproxy_ip_rules.stdout is ansible.builtin.search('fwmark 0xe0 lookup ansible_tproxy')
+        fail_msg: >-
+          expected fwmark 0xe0 policy routing rule, got:
+          {{ _mihomo_client_tproxy_ip_rules.stdout }}
+        quiet: true
+
+    - name: collect the tproxy route table
+      ansible.builtin.command:
+        argv: [/usr/bin/ip, -4, route, show, table, "224"]
+      changed_when: false
+      register: _mihomo_client_tproxy_route_table
+
+    - name: assert the local default route is installed
+      ansible.builtin.assert:
+        that:
+          - _mihomo_client_tproxy_route_table.stdout is ansible.builtin.search('local default dev ')
+        fail_msg: >-
+          expected local default route in table 224, got:
+          {{ _mihomo_client_tproxy_route_table.stdout }}
+        quiet: true
+
+    - name: collect redirect NAT module drop-ins
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop:
+        - /etc/modules-load.d/nft_chain_nat.conf
+        - /etc/modules-load.d/nft_redir.conf
+      register: _mihomo_client_tproxy_nat_modules
+      loop_control:
+        label: "{{ item }}"
+
+    - name: assert redirect NAT module drop-ins are present
+      ansible.builtin.assert:
+        that:
+          - >-
+            _mihomo_client_tproxy_nat_modules.results | selectattr('stat.exists') | list | length
+            == _mihomo_client_tproxy_nat_modules.results | length
+        fail_msg: >-
+          missing redirect NAT module drop-ins:
+          {{ _mihomo_client_tproxy_nat_modules.results | rejectattr('stat.exists') | map(attribute='item') | list }}
+        quiet: true
+
+    - name: read the nft_tproxy ip_forward sysctl drop-in
+      ansible.builtin.slurp:
+        src: /etc/sysctl.d/90-ansible-tproxy-ip_forward.conf
+      register: _mihomo_client_tproxy_ip_forward_conf
+
+    - name: assert nft_tproxy gateway sysctls include rp_filter=0
+      ansible.builtin.assert:
+        that:
+          - >-
+            'net.ipv4.conf.all.rp_filter=0'
+            in (_mihomo_client_tproxy_ip_forward_conf.content | ansible.builtin.b64decode)
+        quiet: true
+
+    - name: collect TUN-only drop-ins that must stay absent in TPROXY mode
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop:
+        - /etc/modules-load.d/ansible-mihomo-client.conf
+        - /etc/sysctl.d/90-ansible-mihomo-client-gateway.conf
+      register: _mihomo_client_tproxy_tun_artifacts
+      loop_control:
+        label: "{{ item }}"
+
+    - name: assert TUN-only drop-ins are not deployed
+      ansible.builtin.assert:
+        that:
+          - _mihomo_client_tproxy_tun_artifacts.results | selectattr('stat.exists') | list | length == 0
+        fail_msg: >-
+          TUN-only drop-ins must not exist in TPROXY mode:
+          {{ _mihomo_client_tproxy_tun_artifacts.results | selectattr('stat.exists') | map(attribute='item') | list }}
+        quiet: true
+
+    - name: query the mihomo Clash API for loaded provider nodes
+      ansible.builtin.uri:
+        url: http://127.0.0.1:9090/providers/proxies/selfhost
+        headers:
+          Authorization: "Bearer {{ _mihomo_client_tproxy_profile_data['secret'] }}"
+        return_content: true
+      register: _mihomo_client_tproxy_provider
+      retries: 15
+      delay: 2
+      until: >-
+        _mihomo_client_tproxy_provider.status == 200
+        and 'selfhost-US-molecule-node01-ss' in _mihomo_client_tproxy_provider.content
+        and 'selfhost-JP-molecule-node03-vless' in _mihomo_client_tproxy_provider.content

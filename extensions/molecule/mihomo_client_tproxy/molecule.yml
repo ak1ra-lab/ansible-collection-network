@@ -1,0 +1,4 @@
+---
+# mihomo_client_tproxy scenario - exercises mihomo_client in TPROXY inbound
+# mode composed with nft_tproxy (redirect DNS mode, named user/group); inherits
+# the base config.

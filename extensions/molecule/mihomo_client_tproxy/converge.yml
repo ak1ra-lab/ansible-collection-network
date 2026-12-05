@@ -1,0 +1,87 @@
+---
+# mihomo_client_tproxy scenario - compose mihomo_install, mihomo_client in
+# TPROXY inbound mode, and nft_tproxy (redirect DNS + named user/group).
+
+- name: write the controller-local client artifact
+  hosts: localhost
+  gather_facts: false
+  connection: local
+  tasks:
+    - name: ensure the artifact directory exists
+      ansible.builtin.file:
+        path: /tmp/molecule-mihomo-client-tproxy
+        state: directory
+        mode: "0755"
+
+    - name: write the generated client artifact
+      ansible.builtin.copy:
+        content: |
+          ---
+          # Synthetic artifact (molecule); shape of a mihomo_server
+          # config/client_outbounds/<host>.proxies.yml file.
+          proxies:
+            - name: selfhost-JP-molecule-node03-vless
+              type: vless
+              server: 192.0.2.12
+              port: 8444
+              uuid: 11111111-1111-1111-1111-111111111111
+              tls: true
+              udp: true
+              servername: 192.0.2.12
+              skip-cert-verify: true
+        dest: /tmp/molecule-mihomo-client-tproxy/molecule-node03.proxies.yml
+        mode: "0644"
+
+- name: "apply the mihomo TPROXY client stack (present)"
+  hosts: all
+  gather_facts: true
+  vars:
+    mihomo_client_inbound_mode: tproxy
+    mihomo_client_tproxy_port: 7895
+    mihomo_client_routing_mark: 225
+    mihomo_client_proxy_providers:
+      selfhost:
+        type: inline
+        payload:
+          - name: selfhost-US-molecule-node01-ss
+            type: ss
+            server: 192.0.2.10
+            port: 8388
+            cipher: 2022-blake3-aes-128-gcm
+            password: "bW9sZWN1bGUtdGVzdC0wMQ=="
+            udp: true
+        payload_files:
+          - /tmp/molecule-mihomo-client-tproxy/molecule-node03.proxies.yml
+    # /etc/resolv.conf is a bind-mounted file inside the containers, so the
+    # atomic replace fails with EBUSY; systemd-resolved handover still runs.
+    mihomo_client_dns_manage_resolv_conf: false
+  tasks:
+    - name: install the mihomo binary
+      ansible.builtin.import_role:
+        name: ak1ra_lab.network.mihomo_install
+      vars:
+        mihomo_install_restart_handler: systemctl restart mihomo.service
+
+    - name: apply the mihomo client in TPROXY mode
+      ansible.builtin.import_role:
+        name: ak1ra_lab.network.mihomo_client
+
+    - name: flush mihomo handlers before activating TPROXY routing
+      ansible.builtin.meta: flush_handlers
+
+    - name: apply the nft_tproxy plumbing
+      ansible.builtin.import_role:
+        name: ak1ra_lab.network.nft_tproxy
+      vars:
+        nft_tproxy_state: present
+        nft_tproxy_mode: gateway
+        nft_tproxy_listen_port: 7895
+        nft_tproxy_bypass_mark: 225
+        nft_tproxy_user: mihomo
+        nft_tproxy_group: mihomo
+        nft_tproxy_dns_mode: redirect
+        nft_tproxy_dns_port: 53
+        nft_tproxy_enable_ipv6: false
+        nft_tproxy_etc_resolv_conf: false
+        nft_tproxy_tcp_bbr_enabled: false
+        nft_tproxy_sysctl_nf_conntrack: false
