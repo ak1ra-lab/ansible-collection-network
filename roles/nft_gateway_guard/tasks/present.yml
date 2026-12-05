@@ -1,0 +1,48 @@
+---
+# tasks/present.yml - apply the gateway guard table (nft_gateway_guard_state:
+# present) while nft_gateway_guard_enabled is the master switch: the disabled path
+# only removes a drop-in left behind by a previous run.
+
+- name: ensure nftables package is installed
+  when: nft_gateway_guard_enabled | ansible.builtin.bool
+  ansible.builtin.package:
+    name: nftables
+    state: present
+  register: _nft_gateway_guard_pkg
+
+- name: ensure /etc/nftables.d directory exists
+  when: nft_gateway_guard_enabled | ansible.builtin.bool
+  ansible.builtin.file:
+    path: /etc/nftables.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: template gateway guard nft rules on remote
+  when: nft_gateway_guard_enabled | ansible.builtin.bool
+  ansible.builtin.template:
+    src: etc/nftables.d/ansible_gateway_guard.nft.j2
+    dest: /etc/nftables.d/ansible_gateway_guard.nft
+    owner: root
+    group: root
+    mode: "0644"
+  notify:
+    - nft_gateway_guard restart nftables.service
+
+- name: remove gateway guard nft ruleset file when the master switch is off
+  when: not (nft_gateway_guard_enabled | ansible.builtin.bool)
+  ansible.builtin.file:
+    path: /etc/nftables.d/ansible_gateway_guard.nft
+    state: absent
+  notify:
+    - nft_gateway_guard restart nftables.service
+
+- name: ensure nftables.service enabled and started
+  when:
+    - nft_gateway_guard_enabled | ansible.builtin.bool
+    - not (ansible_check_mode and (_nft_gateway_guard_pkg is ansible.builtin.changed))
+  ansible.builtin.systemd_service:
+    name: nftables.service
+    enabled: true
+    state: started

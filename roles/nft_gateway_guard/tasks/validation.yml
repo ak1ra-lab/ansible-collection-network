@@ -1,0 +1,80 @@
+---
+# tasks/validation.yml - self-contained validation of the nft_gateway_guard contract.
+
+- name: validate nft_gateway_guard_state
+  ansible.builtin.assert:
+    that:
+      - nft_gateway_guard_state in nft_gateway_guard_state_available
+    fail_msg: |
+      nft_gateway_guard_state must be one of: {{ nft_gateway_guard_state_available }}
+      (got: {{ nft_gateway_guard_state }})
+    quiet: true
+
+- name: validate nft_gateway_guard LAN subnets
+  when:
+    - nft_gateway_guard_state == 'present'
+    - nft_gateway_guard_enabled | ansible.builtin.bool
+  ansible.builtin.assert:
+    that:
+      - nft_gateway_guard_lan4_subnets is sequence
+      - nft_gateway_guard_lan4_subnets is not string
+      - >-
+        nft_gateway_guard_lan4_subnets
+        | map('ansible.utils.ipaddr', 'net')
+        | reject('ansible.builtin.truthy')
+        | list | length == 0
+      - >-
+        nft_gateway_guard_lan4_subnets
+        | map('ansible.utils.ipv4')
+        | reject('ansible.builtin.truthy')
+        | list | length == 0
+      - nft_gateway_guard_lan6_subnets is sequence
+      - nft_gateway_guard_lan6_subnets is not string
+      - >-
+        nft_gateway_guard_lan6_subnets
+        | map('ansible.utils.ipaddr', 'net')
+        | reject('ansible.builtin.truthy')
+        | list | length == 0
+      - >-
+        nft_gateway_guard_lan6_subnets
+        | map('ansible.utils.ipv6')
+        | reject('ansible.builtin.truthy')
+        | list | length == 0
+    fail_msg: >-
+      nft_gateway_guard_lan4_subnets and nft_gateway_guard_lan6_subnets must contain valid
+      IPv4/IPv6 CIDR networks.
+    quiet: true
+
+- name: validate nft_gateway_guard throttle thresholds
+  when:
+    - nft_gateway_guard_state == 'present'
+    - nft_gateway_guard_enabled | ansible.builtin.bool
+    - nft_gateway_guard_throttle_enabled | ansible.builtin.bool
+  ansible.builtin.assert:
+    that:
+      - nft_gateway_guard_throttle_rate | int > 0
+      - nft_gateway_guard_throttle_burst | int > 0
+      - nft_gateway_guard_throttle_timeout is string
+      - nft_gateway_guard_throttle_timeout is ansible.builtin.match('^[0-9]+[smhd]$')
+    fail_msg: >-
+      nft_gateway_guard_throttle_rate and nft_gateway_guard_throttle_burst must be positive
+      integers, and nft_gateway_guard_throttle_timeout must be an nftables duration
+      such as '2m' (got: {{ nft_gateway_guard_throttle_timeout }}).
+    quiet: true
+
+- name: validate nft_gateway_guard auto-ban thresholds
+  when:
+    - nft_gateway_guard_state == 'present'
+    - nft_gateway_guard_enabled | ansible.builtin.bool
+    - nft_gateway_guard_auto_ban_enabled | ansible.builtin.bool
+  ansible.builtin.assert:
+    that:
+      - nft_gateway_guard_auto_ban_rate | int > 0
+      - nft_gateway_guard_auto_ban_burst | int > 0
+      - nft_gateway_guard_auto_ban_timeout is string
+      - nft_gateway_guard_auto_ban_timeout is ansible.builtin.match('^[0-9]+[smhd]$')
+    fail_msg: >-
+      nft_gateway_guard_auto_ban_rate and nft_gateway_guard_auto_ban_burst must be positive
+      integers, and nft_gateway_guard_auto_ban_timeout must be an nftables duration
+      such as '5m' (got: {{ nft_gateway_guard_auto_ban_timeout }}).
+    quiet: true

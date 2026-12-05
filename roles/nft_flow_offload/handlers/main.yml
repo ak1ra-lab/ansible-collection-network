@@ -1,0 +1,6 @@
+---
+# handlers file for ak1ra_lab.network.nft_flow_offload
+- name: nft_flow_offload restart nftables.service
+  ansible.builtin.systemd_service:
+    name: nftables.service
+    state: restarted

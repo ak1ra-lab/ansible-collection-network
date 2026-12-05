@@ -1,0 +1,7 @@
+---
+# vars file for ak1ra_lab.network.nft_gateway_guard
+# Role-internal constants (do not override).
+
+nft_gateway_guard_state_available:
+  - present
+  - absent

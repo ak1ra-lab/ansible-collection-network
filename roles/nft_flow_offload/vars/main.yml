@@ -1,0 +1,7 @@
+---
+# vars file for ak1ra_lab.network.nft_flow_offload
+# Role-internal constants (do not override).
+
+nft_flow_offload_state_available:
+  - present
+  - absent

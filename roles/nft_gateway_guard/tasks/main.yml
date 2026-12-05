@@ -1,0 +1,14 @@
+---
+# tasks file for ak1ra_lab.network.nft_gateway_guard
+# Dispatcher: branch on nft_gateway_guard_state.
+
+- name: validate nft_gateway_guard contract variables
+  ansible.builtin.import_tasks: validation.yml
+
+- name: "remove managed artifacts (nft_gateway_guard_state: absent)"
+  when: nft_gateway_guard_state == 'absent'
+  ansible.builtin.import_tasks: reset.yml
+
+- name: "apply gateway guard table (nft_gateway_guard_state: present)"
+  when: nft_gateway_guard_state == 'present'
+  ansible.builtin.import_tasks: present.yml

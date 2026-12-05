@@ -1,0 +1,11 @@
+---
+# tasks/reset.yml - remove the table file this role created
+# (nft_gateway_guard_state: absent).  The nftables package and any base config are
+# left untouched (shared with other roles / the host).
+
+- name: remove gateway guard nft ruleset file
+  ansible.builtin.file:
+    path: /etc/nftables.d/ansible_gateway_guard.nft
+    state: absent
+  notify:
+    - nft_gateway_guard restart nftables.service

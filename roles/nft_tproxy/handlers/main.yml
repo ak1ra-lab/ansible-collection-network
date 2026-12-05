@@ -1,0 +1,15 @@
+---
+# handlers file for ak1ra_lab.network.nft_tproxy
+- name: nft_tproxy daemon-reload
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+
+- name: nft_tproxy restart nftables.service
+  ansible.builtin.systemd_service:
+    name: nftables.service
+    state: restarted
+
+- name: nft_tproxy restart ansible-tproxy-routing.service
+  ansible.builtin.systemd_service:
+    name: ansible-tproxy-routing.service
+    state: restarted

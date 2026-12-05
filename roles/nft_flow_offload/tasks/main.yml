@@ -1,0 +1,20 @@
+---
+# tasks file for ak1ra_lab.network.nft_flow_offload
+# Dispatcher: branch on nft_flow_offload_state.
+
+- name: validate nft_flow_offload_state
+  ansible.builtin.assert:
+    that:
+      - nft_flow_offload_state in nft_flow_offload_state_available
+    fail_msg: |
+      nft_flow_offload_state must be one of: {{ nft_flow_offload_state_available }}
+      (got: {{ nft_flow_offload_state }})
+    quiet: true
+
+- name: "remove managed artifacts (nft_flow_offload_state: absent)"
+  when: nft_flow_offload_state == 'absent'
+  ansible.builtin.import_tasks: reset.yml
+
+- name: "apply flow offload table (nft_flow_offload_state: present)"
+  when: nft_flow_offload_state == 'present'
+  ansible.builtin.import_tasks: present.yml
