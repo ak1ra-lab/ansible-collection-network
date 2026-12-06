@@ -63,8 +63,8 @@
         - /etc/sysctl.d/90-ansible-tproxy-tcp_bbr.conf
         - /etc/modules-load.d/nft_tproxy.conf
         - /etc/modules-load.d/nft_socket.conf
-        - /etc/modules-load.d/nf_nft_tproxy_ipv4.conf
-        - /etc/modules-load.d/nf_nft_tproxy_ipv6.conf
+        - /etc/modules-load.d/nf_tproxy_ipv4.conf
+        - /etc/modules-load.d/nf_tproxy_ipv6.conf
         - /etc/modules-load.d/tcp_bbr.conf
       register: _nft_tproxy_artifacts_after
       loop_control:
