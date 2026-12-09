@@ -145,7 +145,7 @@
             'define PROXY_GID = "mihomo"'
             in (_mihomo_client_tproxy_nft_file.content | ansible.builtin.b64decode)
           - >-
-            'define ROUTE_DEFAULT_MARK = 0xe1'
+            'define ROUTE_DEFAULT_MARK = 225'
             in (_mihomo_client_tproxy_nft_file.content | ansible.builtin.b64decode)
         fail_msg: >-
           unexpected ansible_tproxy ruleset: {{ _mihomo_client_tproxy_nft.stdout }}
