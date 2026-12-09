@@ -297,7 +297,11 @@ table inet ansible_tproxy {
 {% endif %}
 
 	chain output_dns {
-		type nat hook output priority dstnat; policy accept;
+		# NF_IP_PRI_NAT_DST (-100) instead of the `dstnat` keyword: nftables
+		# before 1.0.7 only accepts the named `filter` priority in the output
+		# hook and rejects `dstnat` there ("invalid priority expression value
+		# in this context"), e.g. Debian 12 (nftables 1.0.6).
+		type nat hook output priority -100; policy accept;
 
 {% if not _ipv6 %}
 		# Bypass IPv6 traffic when IPv6 interception is disabled

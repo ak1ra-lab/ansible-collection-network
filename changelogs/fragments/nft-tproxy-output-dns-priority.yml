@@ -1,0 +1,10 @@
+---
+bugfixes:
+  - >-
+    The ``nft_tproxy`` role renders the ``output_dns`` nat chain with the
+    numeric ``NF_IP_PRI_NAT_DST`` (``-100``) priority instead of the named
+    ``dstnat`` priority. nftables before 1.0.7 (for example Debian 12 with
+    nftables 1.0.6) only accepts the named ``filter`` priority in the output
+    hook and rejected ``dstnat`` there with "invalid priority expression value
+    in this context", so ``nftables.service`` failed to start when
+    ``nft_tproxy_dns_mode`` was ``redirect``.
