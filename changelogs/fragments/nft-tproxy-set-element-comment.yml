@@ -1,0 +1,10 @@
+---
+bugfixes:
+  - >-
+    The ``nft_tproxy`` role no longer renders a full-line comment inside the
+    multi-line ``elements = { ... }`` block of the ``reserved_ip4`` set.
+    nftables 1.0.2 (Ubuntu 22.04, which the role metadata declares as
+    supported) rejects it with "syntax error, unexpected newline, expecting
+    comma or '}'", so ``nftables.service`` failed to start there. The note
+    about the deliberately omitted ``198.18.0.0/15`` range now sits above the
+    set.
