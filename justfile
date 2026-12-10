@@ -112,6 +112,11 @@ molecule-syntax: collections-install-local
 molecule-list:
     ANSIBLE_HOME="$PWD/.ansible" uv run molecule list
 
+# Scan the full repository git history for leaked secrets with trufflehog
+secret-scan *ARGS:
+    @command -v trufflehog >/dev/null 2>&1 || { echo "trufflehog not found in PATH" >&2; exit 1; }
+    trufflehog git --no-update --no-verification --fail {{ARGS}} file://.
+
 # Remove build artifacts
 clean:
     rm -rf .ansible/ .molecule/ .tox/ .cache/ .pytest_cache/ .ruff_cache/ dist/ site/ docs/docsite/_build/
