@@ -19,9 +19,7 @@
     - netplan_static apply
 
 - name: remove the cloud-init netplan file after the takeover
-  when:
-    - netplan_static_takeover_cloud_init
-    - _netplan_static_cloud_init_stat.stat.exists
+  when: netplan_static_takeover_cloud_init | ansible.builtin.bool
   ansible.builtin.file:
     path: "{{ netplan_static_cloud_init_file }}"
     state: absent
