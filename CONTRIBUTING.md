@@ -36,6 +36,7 @@ just unit-test     # ansible-test units in the tox-ansible unit-py3.13-2.21 env
 just tox-list      # show the tox-ansible ansible-core/Python matrix
 just ansible-lint  # ansible-lint (profile: production)
 just changelog-lint # antsibull-changelog fragment lint
+just secret-scan   # scan full git history with trufflehog
 ```
 
 `just all` runs lint, typecheck, unit tests, ansible-lint, changelog lint,
@@ -206,7 +207,7 @@ Operational playbooks that compose these roles live in the separate
 ## Releases
 
 Verify that Galaxy offers the minimum `ak1ra_lab.general` version in
-`galaxy.yml` before releasing `ak1ra_lab.network`. Version 0.5.0 requires
+`galaxy.yml` before releasing `ak1ra_lab.network`. Version 0.6.0 requires
 `ak1ra_lab.general >= 0.4.0`.
 
 1. Update `version` in `galaxy.yml` and run

@@ -19,7 +19,7 @@ Or set the minimum version in a consumer ``requirements.yml``:
    ---
    collections:
      - name: ak1ra_lab.network
-       version: ">=0.5.0"
+       version: ">=0.6.0"
 
 .. code-block:: shell
 
@@ -86,7 +86,7 @@ additionally need the separate ``systemd-networkd`` package and the
 Upgrading from 0.5.0
 --------------------
 
-The next release replaces the selfhost-specific client variables with named
+Version 0.6.0 replaces the selfhost-specific client variables with named
 proxy providers and ordered extra tiers. Move
 ``mihomo_client_selfhost_proxies`` to an inline provider's ``payload``,
 ``mihomo_client_selfhost_files`` to its ``payload_files``, and the old tier
@@ -114,8 +114,8 @@ Upgrading from 0.4.0
 
 Update any ``mihomo_client_selfhost_files`` entries that reference generated
 ``<host>.proxies.yaml`` files to use ``<host>.proxies.yml`` after redeploying the
-server role. If upgrading directly from 0.4.0 to the release that introduces
-provider tiers, also apply the 0.5.0 migration above and move those entries to
+server role. If upgrading directly from 0.4.0 to 0.6.0, also apply the
+0.5.0 migration above and move those entries to
 an inline provider's ``payload_files``. Review the :doc:`changelog` for the new
 HTTP/SOCKS5 chaining defaults and Hysteria2 obfuscation settings before
 upgrading.

@@ -1,0 +1,18 @@
+---
+release_summary: >-
+  Replace the selfhost-specific Mihomo client tier with named proxy providers
+  and ordered extra tiers, expand built-in declarative rule groups and
+  inventory rule extensions, add TPROXY inbound mode to ``mihomo_client``, and
+  rename the nftables roles under the ``nft_`` prefix (``nft_flow_offload``,
+  ``nft_gateway_guard``, and ``nft_tproxy``) with user/DNS interception modes
+  and nftables compatibility fixes. The collection still requires
+  ``ansible-core >= 2.19.0`` and ``ak1ra_lab.general >= 0.4.0``.
+bugfixes:
+  - >-
+    mihomo_client - tighten node failover health-check settings so broken
+    upstreams fail over faster.
+  - >-
+    mihomo_client - validate the staged Mihomo profile as the service user
+    before replacing the live configuration, probe ``override-expr`` when used,
+    preserve case-sensitive artifact paths, and allow check mode before the
+    service exists.

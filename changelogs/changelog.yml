@@ -298,3 +298,124 @@ releases:
     - sanity-ignore-2.22-2.23.yml
     - systemd-network-role-corrections.yml
     release_date: '2026-12-02'
+  0.6.0:
+    changes:
+      breaking_changes:
+      - 'Renamed the nftables roles under a common ``nft_`` prefix: ``ak1ra_lab.network.flow_offload``
+        to ``ak1ra_lab.network.nft_flow_offload``, ``ak1ra_lab.network.proxy_guard``
+        to ``ak1ra_lab.network.nft_gateway_guard``, and ``ak1ra_lab.network.tproxy``
+        to ``ak1ra_lab.network.nft_tproxy``. Update role references and public variable
+        prefixes accordingly (``nft_flow_offload_*``, ``nft_gateway_guard_*``, and
+        ``nft_tproxy_*``).'
+      - 'The renamed ``nft_gateway_guard`` role now deploys ``/etc/nftables.d/ansible_gateway_guard.nft``
+        with ``table inet ansible_gateway_guard`` and ``ansible-gateway-guard`` log
+        prefixes instead of ``ansible_proxy_guard``. It does not automatically remove
+        legacy ``/etc/nftables.d/ansible_proxy_guard.nft`` files; tear down ``proxy_guard``
+        with ``proxy_guard_state: absent`` before upgrading, or remove ``/etc/nftables.d/ansible_proxy_guard.nft``
+        manually and restart ``nftables.service`` so the old and new tables do not
+        load together. ``nft_flow_offload`` and ``nft_tproxy`` keep their existing
+        target-host file and table names.'
+      - mihomo_client - generate provider-scoped groups with REJECT for empty membership.
+        The AI domain set takes precedence over DIRECT-capable rules, and AI only
+        offers proxy groups and REJECT. Telegram and Entertainment follow PROXY without
+        a separate DIRECT entry. The built-in profile requires a core supporting empty-fallback.
+      - mihomo_client - replace the ``Steam`` selector with ``Games`` (covering Steam
+        and other non-CN game platforms) and move built-in rule-based selectors out
+        of ``mihomo_proxy_profile`` into ``_mihomo_client_rule_groups``. Callers invoking
+        the filter directly must pass ``rule_groups`` to generate rule selectors beyond
+        ``PROXY`` and ``FINAL``.
+      - mihomo_client - replace the selfhost-specific tier, node inputs, chain variables
+        and the separate selfhost-tier template with named proxy providers, ordered
+        extra tiers and a single profile. Migrate existing inventories before upgrading.
+      bugfixes:
+      - The ``nft_tproxy`` role no longer renders a full-line comment inside the multi-line
+        ``elements = { ... }`` block of the ``reserved_ip4`` set. nftables 1.0.2 (Ubuntu
+        22.04, which the role metadata declares as supported) rejects it with "syntax
+        error, unexpected newline, expecting comma or '}'", so ``nftables.service``
+        failed to start there. The note about the deliberately omitted ``198.18.0.0/15``
+        range now sits above the set.
+      - The ``nft_tproxy`` role renders the ``output_dns`` nat chain with the numeric
+        ``NF_IP_PRI_NAT_DST`` (``-100``) priority instead of the named ``dstnat``
+        priority. nftables before 1.0.7 (for example Debian 12 with nftables 1.0.6)
+        only accepts the named ``filter`` priority in the output hook and rejected
+        ``dstnat`` there with "invalid priority expression value in this context",
+        so ``nftables.service`` failed to start when ``nft_tproxy_dns_mode`` was ``redirect``.
+      - mihomo_client - keep an empty ``mihomo_client_proxy_providers`` mapping valid;
+        it renders the top-level selectors with their DIRECT and REJECT members instead
+        of failing during profile generation.
+      - mihomo_client - move ``DST-PORT,22,SSH`` below private-network rules and move
+        ``geoip-*`` rules after all domain rules (with ``no-resolve`` on ``geoip-private``,
+        ``geoip-telegram``, and ``geoip-google``) so domain routing is not preempted
+        by ``geoip-cn`` or premature DNS lookups.
+      - mihomo_client - reject HTTP/file ``dialer_by_region`` combined with native
+        ``proxy-name``, ``additional-prefix`` or ``additional-suffix`` renames; Mihomo
+        applies the rename before the generated expressions and could leave nodes
+        on ``REJECT``.
+      - mihomo_client - tighten node failover health-check settings so broken upstreams
+        fail over faster.
+      - mihomo_client - validate the staged Mihomo profile as the service user before
+        replacing the live configuration, probe ``override-expr`` when used, preserve
+        case-sensitive artifact paths, and allow check mode before the service exists.
+      - mihomo_providers - reject the Mihomo-reserved ``default`` provider name in
+        the public provider normalizer as well as the tiered profile filter.
+      minor_changes:
+      - Renamed the ``just ansible-collection-install`` recipe to ``just collections-install``
+        to match the playbook project.
+      - The ``just collections-install`` recipe now installs the released collection
+        from Galaxy for a consumer-style check, while ``just collections-install-local``
+        installs the working tree and the test-only collections and overlays the sibling
+        ``ak1ra_lab.general`` checkout when it exists.
+      - The ``just lint`` recipe is now a read-only ruff check; use ``just fmt`` to
+        apply fixes and formatting.
+      - The ``just typecheck``, ``just docs-lint``, ``just docs-build``, ``just ansible-lint``,
+        and ``just molecule-*`` recipes use the local collection installed by ``just
+        collections-install-local``.
+      - 'The ``mihomo_client`` role adds ``mihomo_client_inbound_mode: tproxy`` alongside
+        ``mihomo_client_tproxy_port`` (default ``7895``) and ``mihomo_client_routing_mark``
+        (default ``225``). In ``tproxy`` mode the managed host profile renders ``tproxy-port``
+        and ``routing-mark`` without a TUN device and skips the TUN kernel module
+        and gateway sysctl drop-ins so the role can be composed with ``ak1ra_lab.network.nft_tproxy``,
+        while controller-local GUI subscription profiles keep the TUN layout.'
+      - The ``nft_tproxy`` role adds optional named runtime identity matching via
+        ``nft_tproxy_user`` and ``nft_tproxy_group``, configurable DNS interception
+        through ``nft_tproxy_dns_mode`` (``tproxy``, ``redirect``, or ``none``) and
+        ``nft_tproxy_dns_port`` (default ``53``) for standalone DNS listeners such
+        as Mihomo, and sets ``net.ipv4.conf.all.rp_filter=0`` in gateway mode.
+      - mihomo_client - add ``mihomo_client_extra_rule_groups`` to append custom rule-based
+        select groups with declarative policy presets (``strict_proxy``, ``proxy``,
+        ``proxy_direct``, ``direct_proxy``, ``reject_direct``).
+      - mihomo_client - add ``mihomo_client_extra_rule_providers``, ``mihomo_client_extra_rules``,
+        and ``mihomo_client_extra_dns_nameserver_policy`` (backed by the ``ak1ra_lab.network.mihomo_rule_extensions``
+        filter) so consumers can extend bundled or native rule providers, routing
+        rules, and ``dns.nameserver-policy`` entries directly from inventory without
+        copying ``config.yaml.j2``.
+      - mihomo_client - expand the shipped profile with ``Google``, ``Apple``, ``Microsoft``,
+        ``Dev``, ``Cloud``, ``Games``, ``Social``, ``DomesticMedia``, ``Finance``,
+        ``Scholar``, and ``Speedtest`` selectors, matching MetaCubeX ``.mrs`` rule
+        providers, ``@cn`` domestic DoH entries, and ``geosite-geolocation-!cn`` fallback
+        routing.
+      - "mihomo_client - extra tiers omit their ``\u6240\u6709\u8282\u70B9`` catch-all
+        group by default; set ``catch_all`` to true on a tier to create it. The base
+        tier always keeps its catch-all."
+      - mihomo_client - generate the same provider and group sections for deployed
+        and subscription profiles. Support controller payload files, per-region upstreams
+        and optional static chain variants. HTTP/file providers with per-region dialers
+        use Mihomo ``override-expr`` (tested on v1.19.34).
+      release_summary: Replace the selfhost-specific Mihomo client tier with named
+        proxy providers and ordered extra tiers, expand built-in declarative rule
+        groups and inventory rule extensions, add TPROXY inbound mode to ``mihomo_client``,
+        and rename the nftables roles under the ``nft_`` prefix (``nft_flow_offload``,
+        ``nft_gateway_guard``, and ``nft_tproxy``) with user/DNS interception modes
+        and nftables compatibility fixes. The collection still requires ``ansible-core
+        >= 2.19.0`` and ``ak1ra_lab.general >= 0.4.0``.
+    fragments:
+    - 0.6.0-release-summary.yml
+    - mihomo-client-rule-extensions.yml
+    - mihomo-client-rule-groups.yml
+    - mihomo-client-tproxy.yml
+    - mihomo-provider-tiers.yml
+    - nft-roles-rename.yml
+    - nft-tproxy-output-dns-priority.yml
+    - nft-tproxy-set-element-comment.yml
+    - tooling-fmt-lint.yml
+    release_date: '2026-12-10'

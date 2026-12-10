@@ -78,7 +78,7 @@ Or set the minimum version in a consumer `requirements.yml`:
 ---
 collections:
   - name: ak1ra_lab.network
-    version: ">=0.5.0"
+    version: ">=0.6.0"
 ```
 
 ```shell
@@ -114,7 +114,7 @@ releases are limited to compatible fixes.
 - The `galaxy.yml` version, the Git tag (`vX.Y.Z`), and the changelog release
   must match for every release.
 
-See the [porting guide](CHANGELOG.rst) before upgrading from 0.4.0.
+See the [porting guide](CHANGELOG.rst) before upgrading from 0.5.0.
 
 ## Playbooks
 
